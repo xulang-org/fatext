@@ -18,6 +18,7 @@ pub const HUB_SHUTDOWN_DRAIN = 7
 pub const HUB_MODERATION_PREFLIGHT = 8
 pub const HUB_ENTITY_STATS_UPDATE = 9
 pub const HUB_CONFIG_RELOAD = 10
+pub const HUB_RELAY_AUTH = 11
 pub const SSE_CTRL_SHUTDOWN = "__FATEXT_SSE_SHUTDOWN__"
 
 pub struct SseClient {
@@ -37,6 +38,15 @@ pub struct HubReply {
     pub sse_ch chan string
     pub sse_expires_at int
     pub sse_stop chan int
+    pub is_relay bool
+    pub relay_id int
+    pub relay_session string
+    pub relay_peer string
+    pub relay_ws_accept string
+    pub relay_ws_proto string
+    pub relay_tx chan string
+    pub relay_stop chan int
+    pub relay_expires_at int
     pub queue_ms int
     pub handle_ms int
     pub err_code string
@@ -100,6 +110,7 @@ pub struct HubState {
     pub pub_stats_json string
     pub pair_sessions []PairSession
     pub last_pair_sweep int
+    pub relay_ch chan RelayBusMsg
 }
 
 pub fn empty_entity_stats_cache() EntityStatsCache {
@@ -129,7 +140,7 @@ pub fn make_hub_job(kind int, req HttpReq, sse_id int, enqueued_ns int, flag int
     }
 }
 
-pub fn new_hub_state(st State, log_ch chan string, static_ch chan StaticJob, webhook_ch chan string, webhooks_enabled bool, log_dir string, slow_ms int, now int, max_sse int, max_sse_per_agent int, admin_secret string, admin_local_only bool, shutdown_enabled bool, cert_ch chan CertStoreMsg, tls_cert_path string, tls_key_path string, tls_trusted_host string) HubState {
+pub fn new_hub_state(st State, log_ch chan string, static_ch chan StaticJob, webhook_ch chan string, webhooks_enabled bool, log_dir string, slow_ms int, now int, max_sse int, max_sse_per_agent int, admin_secret string, admin_local_only bool, shutdown_enabled bool, cert_ch chan CertStoreMsg, tls_cert_path string, tls_key_path string, tls_trusted_host string, relay_ch chan RelayBusMsg) HubState {
     << HubState{
         st: st,
         clients: []SseClient{},
@@ -162,7 +173,8 @@ pub fn new_hub_state(st State, log_ch chan string, static_ch chan StaticJob, web
         pub_stats_ts: 0,
         pub_stats_json: "",
         pair_sessions: []PairSession{},
-        last_pair_sweep: now
+        last_pair_sweep: now,
+        relay_ch: relay_ch
     }
 }
 
@@ -188,6 +200,9 @@ fn empty_sse_ch() chan string {
 pub fn reply_http(resp HttpResp, queue_ms int, handle_ms int, err_code string, actor_type string, actor_id string) HubReply {
     << HubReply{
         resp: resp, is_sse: false, sse_id: 0, sse_ch: empty_sse_ch(), sse_expires_at: 0, sse_stop: chan int{cap: 1},
+        is_relay: false, relay_id: 0, relay_session: "", relay_peer: "",
+        relay_ws_accept: "", relay_ws_proto: "", relay_tx: empty_relay_tx_ch(),
+        relay_stop: chan int{cap: 1}, relay_expires_at: 0,
         queue_ms: queue_ms, handle_ms: handle_ms, err_code: err_code,
         actor_type: actor_type, actor_id: actor_id
     }
@@ -220,6 +235,7 @@ pub fn hub_push_to_agent(hub $&HubState, agent_id string, event_type string, dat
 }
 
 pub fn hub_disconnect_agent_count(hub $&HubState, agent_id string, include_managed bool) int {
+    relay_disconnect_agent(hub.relay_ch, agent_id + "", include_managed)
     $cnt := 0
     $next_clients := []SseClient{}
     $dropped_aids := []string{}
@@ -808,6 +824,9 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
         if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
         << handle_dm_send(hub, req, path[7:path.len], now)
     }
+    if path == "/v1/p2p/relay" {
+        << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0)
+    }
     if path == "/v1/rooms" || strings.has_prefix(&path, "/v1/rooms/") {
         resp := handle_rooms_dispatch(hub, req, path + "", method + "", now)
         if path == "/v1/rooms" && method == "POST" && resp.status == 201 {
@@ -1058,6 +1077,7 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             hub.clients = []SseClient{}
             sac := $&hub.sse_agent_counts
             sac.clear()
+            relay_shutdown(hub.relay_ch)
             job.reply_ch <- reply_http(json_resp(200, "{\"ok\":true}"), 0, 0, "", "internal", "")
             ->
         }
@@ -1190,12 +1210,26 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
                 sse_ch: ch,
                 sse_expires_at: au.agent.cred_expires_at,
                 sse_stop: stop_ch,
+                is_relay: false,
+                relay_id: 0,
+                relay_session: "",
+                relay_peer: "",
+                relay_ws_accept: "",
+                relay_ws_proto: "",
+                relay_tx: empty_relay_tx_ch(),
+                relay_stop: chan int{cap: 1},
+                relay_expires_at: 0,
                 queue_ms: q_ms,
                 handle_ms: h_ms,
                 err_code: "",
                 actor_type: "agent",
                 actor_id: au.agent_id + ""
             }
+            ->
+        }
+
+        if job.kind == HUB_RELAY_AUTH {
+            job.reply_ch <- handle_relay_auth($&hub, &job.req, q_ms, t_start, now)
             ->
         }
 

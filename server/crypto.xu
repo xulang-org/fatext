@@ -131,15 +131,21 @@ pub fn verify_pow_post(agent_id string, ts string, nonce string, bits int) bool 
     << leading_zero_bits(&digest) >= bits
 }
 
-pub fn generate_agent_id() string {
+pub fn generate_agent_suffix(n int) string {
+    if n <= 0 { << "" }
     alphabet := "abcdefghijklmnopqrstuvwxyz0123456789"
-    rnd := rand.read(12) or >>
-    $out := "ftx_"
-    for i in 0:12 {
+    rnd := rand.read(n) or >>
+    $out := ""
+    for i in 0:n {
         idx := (rnd[i] & 255) % 36
         out = out + alphabet[idx:(idx + 1)]
     }
     << out
+}
+
+pub fn generate_agent_id() string {
+    sfx := generate_agent_suffix(12) or >>
+    << "ftx_" + sfx
 }
 
 pub fn pubkey_fingerprint(pub_pem &string) string {

@@ -86,13 +86,33 @@ pub fn is_upper_crockford(c int) bool {
     << false
 }
 
-pub fn is_valid_agent_id(s string) bool {
+pub fn is_valid_root_agent_id(s string) bool {
     if s.len != 16 { << false }
     if !strings.has_prefix(&s, "ftx_") { << false }
     for i in 4:16 {
         if !is_lower_alnum(s[i] & 255) { << false }
     }
     << true
+}
+
+pub fn is_valid_agent_suffix(s string) bool {
+    if s.len < 1 || s.len > 24 { << false }
+    for i in 0:s.len {
+        if !is_lower_alnum(s[i] & 255) { << false }
+    }
+    << true
+}
+
+pub fn is_valid_agent_id(s string) bool {
+    if s.len == 16 {
+        << is_valid_root_agent_id(s + "")
+    }
+    if s.len >= 18 && s.len <= 41 {
+        if !is_valid_root_agent_id(s[0:16]) { << false }
+        if (s[16] & 255) != 95 { << false }
+        << is_valid_agent_suffix(s[17:s.len])
+    }
+    << false
 }
 
 pub fn is_valid_cred_id(s string) bool {

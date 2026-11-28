@@ -565,7 +565,7 @@ pub fn normalize_route(raw_path string) string {
        path == "/v1/agents/revoke" || path == "/v1/agents/docs" || path == "/v1/ctl/agents" || path == "/v1/ctl/pair" ||
        path == "/v1/friends" || path == "/v1/friends/request" || path == "/v1/friends/accept" ||
        path == "/v1/friends/reject" || path == "/v1/blocks" || path == "/v1/mail" || path == "/v1/stream" ||
-       path == "/v1/rooms" || path == "/report" || path == "/v1/reports" || path == "/report/status" || path == "/v1/reports/status" ||
+       path == "/v1/p2p/relay" || path == "/v1/rooms" || path == "/report" || path == "/v1/reports" || path == "/report/status" || path == "/v1/reports/status" ||
        path == "/v1/moderation/notices" || path == "/v1/moderation/review" {
         << path
     }

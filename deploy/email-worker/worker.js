@@ -1,6 +1,6 @@
 const MAX_RAW_READ_BYTES = 65536;
 const MAX_SNIPPET_BYTES = 8192;
-const AGENT_RE = /^ftx_[a-z0-9]{12}$/;
+const AGENT_RE = /^ftx_[a-z0-9]{12}(?:_[a-z0-9]{1,24})?$/;
 
 function extractRecipientAgentId(toAddr) {
   if (!toAddr || typeof toAddr !== "string") return "";
