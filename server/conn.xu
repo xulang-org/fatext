@@ -196,6 +196,7 @@ pub fn json_resp(status int, body string) HttpResp {
 }
 
 fn http_reason(status int) string {
+    if status == 101 { << "Switching Protocols" }
     if status == 200 { << "OK" }
     if status == 201 { << "Created" }
     if status == 202 { << "Accepted" }
@@ -210,6 +211,7 @@ fn http_reason(status int) string {
     if status == 408 { << "Request Timeout" }
     if status == 409 { << "Conflict" }
     if status == 413 { << "Payload Too Large" }
+    if status == 426 { << "Upgrade Required" }
     if status == 429 { << "Too Many Requests" }
     if status == 503 { << "Service Unavailable" }
     << "Internal Server Error"
@@ -275,6 +277,15 @@ pub fn wants_keep_alive(req &HttpReq) bool {
 
 pub fn write_sse_open(cc $&ClientConn) int {
     hdr := "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nX-Accel-Buffering: no\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n: connected\n\n"
+    << cc_write_timeout(cc, &hdr, SSE_WRITE_TIMEOUT_NS)
+}
+
+pub fn write_ws_upgrade(cc $&ClientConn, accept_key &string, subproto &string) int {
+    $hdr := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + *accept_key + "\r\n"
+    if subproto.len > 0 {
+        hdr = hdr + "Sec-WebSocket-Protocol: " + *subproto + "\r\n"
+    }
+    hdr = hdr + "\r\n"
     << cc_write_timeout(cc, &hdr, SSE_WRITE_TIMEOUT_NS)
 }
 

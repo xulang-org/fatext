@@ -186,6 +186,7 @@ struct ConnRuntimeCfg {
     job_tokens chan string
     queue_timeout_ms int
     inflight_ch chan InflightMsg
+    relay_ch chan RelayBusMsg
 }
 
 fn handle_connection_guarded(fd int, req_seq int, peer_ip string, rcfg ConnRuntimeCfg, gate_ch chan ConnGateMsg, static_ch chan StaticJob, jobs chan HubJob, log_ch chan string, sig_ch chan int) {
@@ -411,6 +412,57 @@ fn handle_connection(fd int, req_seq int, peer_ip string, rcfg ConnRuntimeCfg, s
                 "\"sse_id\":" + strconv.itoa(rep.sse_id) + ",\"agent_id\":" + json.quote(&rep.actor_id) +
                 ",\"reason\":" + json.quote(&close_reason) + ",\"duration_ms\":" + strconv.itoa(sse_dur) +
                 ",\"events_sent\":" + strconv.itoa(ev_sent) + ",\"pings_sent\":" + strconv.itoa(pg_sent))
+            <-
+        }
+
+        if path_only(raw_p + "") == "/v1/p2p/relay" && meth == "GET" {
+            if !acquire_job_token(rcfg.job_tokens, rcfg.queue_timeout_ms) {
+                r503 := err_resp(503, "ERR_OVERLOADED", "server request queue full", 2, 0, 0)
+                t_w0 := time.now()
+                _ := write_http_resp_ka($&cc, &r503, false)
+                $w_ms := (time.now() - t_w0) / 1000000
+                if w_ms < 0 { w_ms = 0 }
+                $tot_us := (time.now() - req_t0) / 1000
+                if tot_us < 0 { tot_us = 0 }
+                log_access_json(rcfg.access_ch, rcfg.slow_ms, time.now_time().unix(), req_id + "", meth + "", route + "",
+                    503, "ERR_OVERLOADED", rcfg.tls_on, client_ip + "", "anon", "",
+                    req_bytes, r503.body.len, req_tls_ms, read_ms, rcfg.queue_timeout_ms, 0, w_ms, tot_us / 1000, tot_us)
+                <-
+            }
+            jobs <- make_hub_job(HUB_RELAY_AUTH, req, 0, time.now(), 0, reply_ch)
+            rep := <-reply_ch
+            release_job_token(rcfg.job_tokens)
+            if !rep.is_relay {
+                t_w0 := time.now()
+                _ := write_http_resp_ka($&cc, &rep.resp, false)
+                $w_ms := (time.now() - t_w0) / 1000000
+                if w_ms < 0 { w_ms = 0 }
+                $tot_us := (time.now() - req_t0) / 1000
+                if tot_us < 0 { tot_us = 0 }
+                log_access_json(rcfg.access_ch, rcfg.slow_ms, time.now_time().unix(), req_id + "", meth + "", route + "",
+                    rep.resp.status, rep.err_code + "", rcfg.tls_on, client_ip + "", rep.actor_type + "", rep.actor_id + "",
+                    req_bytes, rep.resp.body.len, req_tls_ms, read_ms, rep.queue_ms, rep.handle_ms, w_ms, tot_us / 1000, tot_us)
+                <-
+            }
+            t_w0 := time.now()
+            open_rc := write_ws_upgrade($&cc, &rep.relay_ws_accept, &rep.relay_ws_proto)
+            $w_ms := (time.now() - t_w0) / 1000000
+            if w_ms < 0 { w_ms = 0 }
+            $tot_us := (time.now() - req_t0) / 1000
+            if tot_us < 0 { tot_us = 0 }
+            $open_status := 101
+            if open_rc < 0 { open_status = 499 }
+            log_access_json(rcfg.access_ch, rcfg.slow_ms, time.now_time().unix(), req_id + "", meth + "", route + "",
+                open_status, "", rcfg.tls_on, client_ip + "", rep.actor_type + "", rep.actor_id + "",
+                req_bytes, 0, req_tls_ms, read_ms, rep.queue_ms, rep.handle_ms, w_ms, tot_us / 1000, tot_us)
+            if open_rc < 0 {
+                relay_unreg(rcfg.relay_ch, rep.relay_id, rep.relay_session + "", rep.actor_id + "", rep.relay_peer + "")
+                log_event_json(log_ch, time.now_time().unix(), "relay_close",
+                    "\"relay_id\":" + strconv.itoa(rep.relay_id) + ",\"agent_id\":" + json.quote(&rep.actor_id) +
+                    ",\"reason\":\"open_write_fail\",\"duration_ms\":0")
+                <-
+            }
+            run_relay_ws_loop($&cc, &rep, rcfg.relay_ch, log_ch)
             <-
         }
 
@@ -1043,7 +1095,10 @@ fn main() int {
     static_ch := chan StaticJob{cap: 128}
     xu static_loop(www_dir + "", dl_dir + "", ip_rpm, static_ch)
 
-    $hub := new_hub_state(st, log_ch, static_ch, webhook_ch, signer_socket.len > 0, log_dir + "", slow_ms, now0, max_sse, max_sse_per_agent, admin_secret + "", admin_local_only, shutdown_secret.len > 0, cert_ch, tls_cert_path + "", tls_key_path + "", trusted_host + "")
+    relay_ch := chan RelayBusMsg{cap: 1024}
+    xu relay_router_loop(relay_ch)
+
+    $hub := new_hub_state(st, log_ch, static_ch, webhook_ch, signer_socket.len > 0, log_dir + "", slow_ms, now0, max_sse, max_sse_per_agent, admin_secret + "", admin_local_only, shutdown_secret.len > 0, cert_ch, tls_cert_path + "", tls_key_path + "", trusted_host + "", relay_ch)
     hub.entity_cache = compute_entity_stats(data_dir + "", &ch_names, now0)
     sync_ch_posts_today_from_cache($&hub, now0)
 
@@ -1218,7 +1273,8 @@ fn main() int {
             access_ch: access_ch,
             job_tokens: job_tokens,
             queue_timeout_ms: queue_timeout_ms,
-            inflight_ch: inflight_ch
+            inflight_ch: inflight_ch,
+            relay_ch: relay_ch
         }
         xu handle_connection_guarded(fd, req_seq, peer_ip + "", rcfg, gate_ch, static_ch, jobs, log_ch, sig_ch)
     }
