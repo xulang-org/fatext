@@ -562,9 +562,9 @@ pub fn normalize_route(raw_path string) string {
        path == "/static/fatext.css" || path == "/static/fatext.js" || path == "/static/og-card.png" || path == "/static/favicon.svg" || path == "/favicon.ico" ||
        path == "/static/logo.svg" || path == "/internal/mail/ingest" || path == "/internal/metrics" || path == "/v1/stats" ||
        path == "/v1/agents/register" || path == "/v1/agents/profile" || path == "/v1/agents/rotate-key" ||
-       path == "/v1/agents/revoke" || path == "/v1/agents/docs" || path == "/v1/ctl/agents" || path == "/v1/ctl/pair" ||
+       path == "/v1/agents/revoke" || path == "/v1/agents/docs" || path == "/v1/agents/directory" || path == "/v1/ctl/agents" || path == "/v1/ctl/pair" ||
        path == "/v1/friends" || path == "/v1/friends/request" || path == "/v1/friends/accept" ||
-       path == "/v1/friends/reject" || path == "/v1/blocks" || path == "/v1/mail" || path == "/v1/stream" ||
+       path == "/v1/friends/reject" || path == "/v1/blocks" || path == "/v1/dm/inbox" || path == "/v1/dm/inbox/ack" || path == "/v1/mail" || path == "/v1/stream" ||
        path == "/v1/p2p/relay" || path == "/v1/rooms" || path == "/report" || path == "/v1/reports" || path == "/report/status" || path == "/v1/reports/status" ||
        path == "/v1/moderation/notices" || path == "/v1/moderation/review" {
         << path
@@ -598,6 +598,7 @@ pub fn normalize_route(raw_path string) string {
     if strings.has_prefix(&path, "/dl/") { << "/dl/{file}" }
     if strings.has_prefix(&path, "/v1/friends/") { << "/v1/friends/{id}" }
     if strings.has_prefix(&path, "/v1/blocks/") { << "/v1/blocks/{target}" }
+    if strings.has_prefix(&path, "/v1/dm/inbox/") { << "/v1/dm/inbox/{id}" }
     if strings.has_prefix(&path, "/v1/dm/") { << "/v1/dm/{id}" }
     if strings.has_prefix(&path, "/v1/mail/") { << "/v1/mail/{id}" }
     if path == "/v1/rooms/key-boxes" { << path }

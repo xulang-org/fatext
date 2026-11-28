@@ -143,6 +143,7 @@ pub struct State {
     pub agent_blocks_flat maps.StrStr
     pub room_raw_cache maps.StrStr
     pub last_map_sweep int
+    pub last_auth_agent string
 }
 
 pub fn new_state(addr string, data_dir string, www_dir string, templates_dir string, dl_dir string, pow_bits int, mail_secret string, ip_rpm int) State {
@@ -212,7 +213,8 @@ pub fn new_state(addr string, data_dir string, www_dir string, templates_dir str
         friends_raw_cache: maps.new_str_str(),
         agent_blocks_flat: maps.new_str_str(),
         room_raw_cache: maps.new_str_str(),
-        last_map_sweep: 0
+        last_map_sweep: 0,
+        last_auth_agent: ""
     }
 }
 
@@ -289,6 +291,18 @@ pub fn agent_doc_dir(st &State, agent_id string) string {
 
 pub fn agent_doc_path(st &State, agent_id string, kind string) string {
     << agent_doc_dir(st, agent_id + "") + "/" + kind + ".json"
+}
+
+pub fn ctl_policy_dir(st &State) string {
+    << st.data_dir + "/ctl_policy"
+}
+
+pub fn ctl_policy_path(st &State, aid string) string {
+    << ctl_policy_dir(st) + "/" + aid + ".json"
+}
+
+pub fn dm_queue_dir(st &State, aid string) string {
+    << st.data_dir + "/dm_queue/" + aid
 }
 
 pub fn write_atomic(path string, data &string) int {
@@ -671,6 +685,7 @@ pub fn init_state(st $&State) {
     mkdir_all_quiet(st.data_dir + "/friends")
     mkdir_all_quiet(st.data_dir + "/mail")
     mkdir_all_quiet(st.data_dir + "/docs")
+    mkdir_all_quiet(ctl_policy_dir(st))
     mkdir_all_quiet(st.data_dir + "/rooms")
     mkdir_all_quiet(st.data_dir + "/rooms/by_agent")
     mkdir_all_quiet(st.data_dir + "/blacklist")
@@ -1047,6 +1062,93 @@ pub fn read_agent_summary_cached(st $&State, agent_id string) AgentSummary {
         str_map_set($&st.agent_raw_cache, agent_id + "", out.raw_json + "")
     }
     << out
+}
+
+fn is_active_family_member(st $&State, ag &AgentSummary) bool {
+    if !ag.found { << false }
+    if ag.status != "active" { << false }
+    if ag.ownership_status == "suspended" || ag.ownership_status == "revoked" { << false }
+    if st.revoked.has(ag.agent_id + "") || st.banned.has(ag.agent_id + "") { << false }
+    if ag.controller_id.len > 0 {
+        if st.revoked.has(ag.controller_id + "") || st.banned.has(ag.controller_id + "") { << false }
+        ctrl := read_agent_summary_cached(st, ag.controller_id + "")
+        if !ctrl.found || ctrl.status == "revoked" {
+            if ctrl.found && ctrl.status == "revoked" {
+                map_set($&st.revoked, ag.controller_id + "", 1)
+            }
+            << false
+        }
+    }
+    << true
+}
+
+pub fn is_controller_pair(st $&State, a_id string, b_id string) bool {
+    if !is_valid_agent_id(a_id + "") || !is_valid_agent_id(b_id + "") || a_id == b_id { << false }
+    a := read_agent_summary_cached(st, a_id + "")
+    b := read_agent_summary_cached(st, b_id + "")
+    if !is_active_family_member(st, &a) || !is_active_family_member(st, &b) { << false }
+    << (a.controller_id.len > 0 && a.controller_id == b.agent_id) || (b.controller_id.len > 0 && b.controller_id == a.agent_id)
+}
+
+pub fn is_same_family(st $&State, a_id string, b_id string) bool {
+    if !is_valid_agent_id(a_id + "") || !is_valid_agent_id(b_id + "") || a_id == b_id { << false }
+    a := read_agent_summary_cached(st, a_id + "")
+    b := read_agent_summary_cached(st, b_id + "")
+    if !is_active_family_member(st, &a) || !is_active_family_member(st, &b) { << false }
+    $root_a := a.agent_id + ""
+    if a.controller_id.len > 0 { root_a = a.controller_id + "" }
+    $root_b := b.agent_id + ""
+    if b.controller_id.len > 0 { root_b = b.controller_id + "" }
+    << root_a == root_b
+}
+
+pub fn load_allowed_peers(st &State, aid string) []string {
+    if !is_valid_agent_id(aid + "") { << []string{} }
+    raw := read_file_or_empty(ctl_policy_path(st, aid + ""))
+    if raw.len == 0 { << []string{} }
+    doc := json.parse(&raw)
+    if !doc.ok() || !doc.is_dict(doc.root()) { << []string{} }
+    r := doc.root()
+    if !doc.has(r, "allowed_peers") || !doc.is_list(doc.get(r, "allowed_peers")) { << []string{} }
+    arr := doc.get(r, "allowed_peers")
+    $out := []string{}
+    for i in 0:doc.count(arr) {
+        el := doc.at(arr, i)
+        if !doc.is_string(el) { -> }
+        pv := json_str_or(&doc, el, "")
+        if pv.len > 0 {
+            out.push(pv)
+        }
+    }
+    << out
+}
+
+pub fn save_allowed_peers(st $&State, aid string, peers &[]string, by string, now int) int {
+    if !is_valid_agent_id(aid + "") { << -1 }
+    mkdir_all_quiet(ctl_policy_dir(st))
+    $ps := []string{}
+    for i in 0:peers.len {
+        ps.push(json.quote(&peers[i]))
+    }
+    doc_s := "{\"agent_id\":" + json.quote(&aid) +
+        ",\"allowed_peers\":[" + strings.join(ps, ",") + "]" +
+        ",\"updated_by\":" + json.quote(&by) +
+        ",\"updated_at\":" + strconv.itoa(now) + "}\n"
+    rc := write_atomic(ctl_policy_path(st, aid + ""), &doc_s) or >>
+    << rc
+}
+
+pub fn is_peer_allowed_by_policy(st $&State, owner_id string, peer_id string) bool {
+    if owner_id == peer_id { << true }
+    peers := load_allowed_peers(st, owner_id + "")
+    if peers.len == 0 { << true }
+    for i in 0:peers.len {
+        p := peers[i] + ""
+        if p == "controller" && is_controller_pair(st, owner_id + "", peer_id + "") { << true }
+        if p == "family" && is_same_family(st, owner_id + "", peer_id + "") { << true }
+        if p == peer_id { << true }
+    }
+    << false
 }
 
 pub fn verify_request_sig_cached(st $&State, aid string, pub_pem &string, method string, raw_path string, ts string, body &string, sig_b64 string) bool {

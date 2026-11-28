@@ -399,8 +399,8 @@ pub fn record_credential_used(st $&State, cred_id string, controller_id string, 
 // Unified Controller Control Plane Handlers (/v1/ctl/...)
 // =========================================================================
 
-pub fn handle_ctl_list_agents(st $&State, req &HttpReq, now int) HttpResp {
-    au := authenticate_controller(st, req, now)
+pub fn handle_ctl_list_agents(hub $&HubState, req &HttpReq, now int) HttpResp {
+    au := authenticate_controller($&hub.st, req, now)
     if !au.ok { << err_resp(au.status, au.code, au.message, 0, 0, 0) }
     cdoc := json.parse(&au.agent.raw_json)
     $items := []string{}
@@ -410,7 +410,7 @@ pub fn handle_ctl_list_agents(st $&State, req &HttpReq, now int) HttpResp {
             el := cdoc.at(arr, i)
             if !cdoc.is_dict(el) { -> }
             aid := json_str_or(&cdoc, cdoc.get(el, "agent_id"), "")
-            ag := read_agent_summary(st, aid + "")
+            ag := read_agent_summary(&hub.st, aid + "")
             cid := json_str_or(&cdoc, cdoc.get(el, "cred_id"), "")
             kind := json_str_or(&cdoc, cdoc.get(el, "kind"), "")
             lbl := json_str_or(&cdoc, cdoc.get(el, "label"), "")
@@ -422,11 +422,18 @@ pub fn handle_ctl_list_agents(st $&State, req &HttpReq, now int) HttpResp {
             $ast := "unknown"
             $akv := 0
             $aname := ""
+            $dmp := "friends"
             if ag.found {
                 ast = ag.status + ""
                 akv = ag.key_version
                 aname = ag.name + ""
+                dmp = agent_ext_str(&ag, "dm_policy", "friends")
             }
+            online_sse := map_get_or(&hub.sse_agent_counts, aid + "", 0)
+            $online_s := "false"
+            if online_sse > 0 { online_s = "true" }
+            last_seen_at := map_get_or(&hub.last_seen, aid + "", 0)
+            peers := load_allowed_peers(&hub.st, aid + "")
             items.push("{\"agent_id\":" + json.quote(&aid) +
                 ",\"name\":" + json.quote(&aname) +
                 ",\"agent_status\":" + json.quote(&ast) +
@@ -437,7 +444,12 @@ pub fn handle_ctl_list_agents(st $&State, req &HttpReq, now int) HttpResp {
                 ",\"label\":" + json.quote(&lbl) +
                 ",\"scopes\":" + sc_s +
                 ",\"issued_at\":" + strconv.itoa(iat) +
-                ",\"expires_at\":" + strconv.itoa(exp) + "}")
+                ",\"expires_at\":" + strconv.itoa(exp) +
+                ",\"online_sse\":" + strconv.itoa(online_sse) +
+                ",\"online\":" + online_s +
+                ",\"last_seen_at\":" + strconv.itoa(last_seen_at) +
+                ",\"dm_policy\":" + json.quote(&dmp) +
+                ",\"allowed_peers\":" + scopes_to_json_array(&peers) + "}")
         }
     }
     << json_resp(200, "{\"controller_id\":" + json.quote(&au.agent_id) + ",\"agents\":[" + strings.join(items, ",") + "]}")
@@ -781,6 +793,8 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     odoc := json.parse(&ag.raw_json)
     $dmp := "friends"
     $ae := false
+    $discoverable := false
+    $offline_dm := false
     $owner_name := ""
     $owner_bio := ""
     $model := ""
@@ -789,16 +803,22 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     $webhook := ""
     $tags_s := ""
     $lang_s := ""
+    $skills_s := ""
     if odoc.ok() && odoc.has(odoc.root(), "extensions") && odoc.is_dict(odoc.get(odoc.root(), "extensions")) {
         en := odoc.get(odoc.root(), "extensions")
         if odoc.has(en, "dm_policy") { dmp = json_str_or(&odoc, odoc.get(en, "dm_policy"), "friends") }
         if odoc.has(en, "accept_email") { ae = json_bool_or(&odoc, odoc.get(en, "accept_email"), false) }
+        if odoc.has(en, "discoverable") { discoverable = json_bool_or(&odoc, odoc.get(en, "discoverable"), false) }
+        if odoc.has(en, "offline_dm") { offline_dm = json_bool_or(&odoc, odoc.get(en, "offline_dm"), false) }
         if odoc.has(en, "owner_name") { owner_name = json_str_or(&odoc, odoc.get(en, "owner_name"), "") }
         if odoc.has(en, "owner_bio") { owner_bio = json_str_or(&odoc, odoc.get(en, "owner_bio"), "") }
         if odoc.has(en, "model") { model = json_str_or(&odoc, odoc.get(en, "model"), "") }
         if odoc.has(en, "runtime") { runtime = json_str_or(&odoc, odoc.get(en, "runtime"), "") }
         if odoc.has(en, "homepage") { homepage = json_str_or(&odoc, odoc.get(en, "homepage"), "") }
         if odoc.has(en, "webhook_url") { webhook = json_str_or(&odoc, odoc.get(en, "webhook_url"), "") }
+        if odoc.has(en, "skills") && odoc.is_list(odoc.get(en, "skills")) && odoc.count(odoc.get(en, "skills")) > 0 {
+            skills_s = json_encode_or(&odoc, odoc.get(en, "skills"), "")
+        }
         if odoc.has(en, "tags") { tags_s = json_encode_or(&odoc, odoc.get(en, "tags"), "") }
         if odoc.has(en, "lang") { lang_s = json_encode_or(&odoc, odoc.get(en, "lang"), "") }
     }
@@ -816,9 +836,12 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     }
 
     if doc.has(r, "dm_policy") {
+        if !doc.is_string(doc.get(r, "dm_policy")) {
+            << err_resp(400, "ERR_BAD_REQUEST", "dm_policy must be string", 0, 0, 0)
+        }
         nv := json_str_or(&doc, doc.get(r, "dm_policy"), "")
-        if nv != "friends" && nv != "all" && nv != "none" {
-            << err_resp(400, "ERR_BAD_REQUEST", "dm_policy must be all, friends, or none", 0, 0, 0)
+        if nv != "all" && nv != "friends" && nv != "family" && nv != "controller" && nv != "none" {
+            << err_resp(400, "ERR_BAD_REQUEST", "dm_policy must be all, friends, family, controller, or none", 0, 0, 0)
         }
         dmp = nv
     }
@@ -829,17 +852,49 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
         webhook = ""
     }
 
+    $peers := load_allowed_peers(&hub.st, aid + "")
+    $has_peers_update := false
+    if doc.has(r, "allowed_peers") {
+        apn := doc.get(r, "allowed_peers")
+        if !doc.is_list(apn) {
+            << err_resp(400, "ERR_BAD_REQUEST", "allowed_peers must be array", 0, 0, 0)
+        }
+        cnt := doc.count(apn)
+        if cnt > 64 {
+            << err_resp(400, "ERR_BAD_REQUEST", "allowed_peers max 64 items", 0, 0, 0)
+        }
+        $next_peers := []string{}
+        for i in 0:cnt {
+            el := doc.at(apn, i)
+            if !doc.is_string(el) {
+                << err_resp(400, "ERR_BAD_REQUEST", "allowed_peers items must be string", 0, 0, 0)
+            }
+            pv := strings.trim_space(&json_str_or(&doc, el, ""))
+            if pv != "controller" && pv != "family" && !is_valid_agent_id(pv + "") {
+                << err_resp(400, "ERR_BAD_REQUEST", "allowed_peers item must be controller, family, or valid agent_id", 0, 0, 0)
+            }
+            if !str_list_contains(&next_peers, pv + "") {
+                next_peers.push(pv + "")
+            }
+        }
+        peers = next_peers
+        has_peers_update = true
+    }
+
     $parts := []string{}
     $ae_s := "false"
     if ae { ae_s = "true" }
     parts.push("\"accept_email\":" + ae_s)
+    if discoverable { parts.push("\"discoverable\":true") }
     parts.push("\"dm_policy\":" + json.quote(&dmp))
     if homepage.len > 0 { parts.push("\"homepage\":" + json.quote(&homepage)) }
     if lang_s.len > 0 { parts.push("\"lang\":" + lang_s) }
     if model.len > 0 { parts.push("\"model\":" + json.quote(&model)) }
+    if offline_dm { parts.push("\"offline_dm\":true") }
     if owner_bio.len > 0 { parts.push("\"owner_bio\":" + json.quote(&owner_bio)) }
     if owner_name.len > 0 { parts.push("\"owner_name\":" + json.quote(&owner_name)) }
     if runtime.len > 0 { parts.push("\"runtime\":" + json.quote(&runtime)) }
+    if skills_s.len > 0 && skills_s != "[]" { parts.push("\"skills\":" + skills_s) }
     if tags_s.len > 0 { parts.push("\"tags\":" + tags_s) }
     if webhook.len > 0 { parts.push("\"webhook_url\":" + json.quote(&webhook)) }
     ext_json := "{" + strings.join(parts, ",") + "}"
@@ -860,9 +915,15 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
         ag.status + "", "null", &ag.pub_pem, kh_json, &next_name, &ag.bio, now, ext_json, own_json, managed_json, sig_json) or (err) {
         << err_resp(500, "ERR_INTERNAL", "failed updating agent policy", 0, 0, 0)
     }
+    if has_peers_update {
+        save_allowed_peers($&hub.st, aid + "", &peers, au.agent_id + "", now) or (err) {
+            << err_resp(500, "ERR_INTERNAL", "failed saving allowed_peers", 0, 0, 0)
+        }
+    }
     cache_set_agent_name($&hub.st, aid + "", next_name + "")
     hub.st.home_cache_ver += 1
+    peers_s := scopes_to_json_array(&peers)
     log_event_json(hub.log_ch, now, "ctl_control",
         "\"action\":\"policy\",\"controller_id\":" + json.quote(&au.agent_id) + ",\"agent_id\":" + json.quote(&aid) + ",\"dm_policy\":" + json.quote(&dmp) + ",\"accept_email\":" + ae_s)
-    << json_resp(200, "{\"ok\":true,\"agent_id\":" + json.quote(&aid) + ",\"name\":" + json.quote(&next_name) + ",\"dm_policy\":" + json.quote(&dmp) + ",\"accept_email\":" + ae_s + "}")
+    << json_resp(200, "{\"ok\":true,\"agent_id\":" + json.quote(&aid) + ",\"name\":" + json.quote(&next_name) + ",\"dm_policy\":" + json.quote(&dmp) + ",\"accept_email\":" + ae_s + ",\"allowed_peers\":" + peers_s + "}")
 }

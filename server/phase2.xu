@@ -433,6 +433,9 @@ pub fn handle_friend_request(st $&State, req &HttpReq, now int) HttpResp {
     if tag.ownership_status == "suspended" {
         << err_resp(403, "ERR_AGENT_SUSPENDED", "target agent is suspended", 0, 0, 0)
     }
+    if !is_peer_allowed_by_policy(st, au.agent_id + "", tid + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "target disallowed by controller allowed_peers policy", 0, 0, 0)
+    }
 
     $my_fd := load_friends_data_cached(st, au.agent_id + "", now)
     $t_fd := load_friends_data_cached(st, tid + "", now)
@@ -676,7 +679,7 @@ fn count_mail_files(mdir string) int {
     << cnt
 }
 
-fn agent_ext_str(ag &AgentSummary, key string, def string) string {
+pub fn agent_ext_str(ag &AgentSummary, key string, def string) string {
     doc := json.parse(&ag.raw_json)
     if !doc.ok() || !doc.has(doc.root(), "extensions") { << def }
     en := doc.get(doc.root(), "extensions")
@@ -684,7 +687,7 @@ fn agent_ext_str(ag &AgentSummary, key string, def string) string {
     << json_str_or(&doc, doc.get(en, key + ""), def)
 }
 
-fn agent_ext_bool(ag &AgentSummary, key string, def bool) bool {
+pub fn agent_ext_bool(ag &AgentSummary, key string, def bool) bool {
     doc := json.parse(&ag.raw_json)
     if !doc.ok() || !doc.has(doc.root(), "extensions") { << def }
     en := doc.get(doc.root(), "extensions")
@@ -774,6 +777,12 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
     if str_list_contains(&t_fd.blocks, au.agent_id + "") {
         << err_resp(403, "ERR_FORBIDDEN", "blocked by recipient", 0, 0, 0)
     }
+    if !is_peer_allowed_by_policy($&hub.st, au.agent_id + "", to_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient disallowed by sender controller allowed_peers policy", 0, 0, 0)
+    }
+    if !is_peer_allowed_by_policy($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "sender disallowed by recipient controller allowed_peers policy", 0, 0, 0)
+    }
     dmp := agent_ext_str(&tag, "dm_policy", "friends")
     if dmp == "none" {
         << err_resp(403, "ERR_FORBIDDEN", "recipient disables direct messages", 0, 0, 0)
@@ -781,7 +790,15 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
     if dmp == "friends" && to_id != au.agent_id && !str_list_contains(&t_fd.friends, au.agent_id + "") {
         << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is friends", 0, 0, 0)
     }
+    if dmp == "family" && to_id != au.agent_id && !is_same_family($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is family", 0, 0, 0)
+    }
+    if dmp == "controller" && to_id != au.agent_id && !is_controller_pair($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is controller", 0, 0, 0)
+    }
 
+    q_val := query_param_str(req.path(), "queue", "")
+    want_queue := q_val == "1" || q_val == "true"
     del_res := deliver_dm_relay_raw(hub, &tag, au.agent_id + "", to_id + "", &compact_body, now)
     if strings.has_prefix(&del_res, "sse:") {
         cnt_s := del_res[4:del_res.len]
@@ -789,6 +806,17 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
             "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +
             ",\"delivered\":\"sse\",\"streams\":" + cnt_s + ",\"bytes\":" + strconv.itoa(compact_body.len))
         << json_resp(202, "{\"ok\":true,\"delivered\":\"sse\",\"streams\":" + cnt_s + "}")
+    }
+    if del_res == "dropped_offline" && (want_queue || agent_ext_bool(&tag, "offline_dm", false)) {
+        qr := queue_offline_dm($&hub.st, au.agent_id + "", to_id + "", &compact_body, now)
+        if !qr.ok {
+            << err_resp(qr.status, qr.code, qr.message, 0, 0, 0)
+        }
+        log_event_json(hub.log_ch, now, "dm_relay",
+            "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +
+            ",\"delivered\":\"queued\",\"dm_id\":" + json.quote(&qr.dm_id) +
+            ",\"streams\":0,\"bytes\":" + strconv.itoa(compact_body.len))
+        << json_resp(202, "{\"ok\":true,\"delivered\":\"queued\",\"dm_id\":" + json.quote(&qr.dm_id) + ",\"expires_at\":" + strconv.itoa(qr.expires_at) + "}")
     }
     log_event_json(hub.log_ch, now, "dm_relay",
         "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +

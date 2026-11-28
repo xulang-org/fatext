@@ -54,7 +54,11 @@ pub fn consume_request_replay(st $&State, req &HttpReq, now int) {
 }
 
 pub fn authenticate(st $&State, req &HttpReq, now int) AuthOutcome {
-    << authenticate_request(st, req, now, true)
+    au := authenticate_request(st, req, now, true)
+    if au.ok {
+        st.last_auth_agent = au.agent_id + ""
+    }
+    << au
 }
 
 fn authenticate_request(st $&State, req &HttpReq, now int, consume bool) AuthOutcome {
@@ -150,6 +154,7 @@ fn authenticate_with_scope(st $&State, req &HttpReq, now int, scope string, cons
             }
         }
     }
+    st.last_auth_agent = au.agent_id + ""
     << au
 }
 
@@ -383,6 +388,7 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
         resp = resp + ",\"controller_id\":" + json.quote(&ec.controller_id) + ",\"cred_id\":" + json.quote(&ec.cred_id)
     }
     resp = resp + "}"
+    st.last_auth_agent = aid + ""
     << json_resp(201, resp)
 }
 
