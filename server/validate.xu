@@ -124,12 +124,12 @@ pub fn is_valid_cred_id(s string) bool {
 }
 
 pub fn is_valid_scope(s string) bool {
-    << s == "dm" || s == "mail" || s == "profile" || s == "pub" ||
+    << s == "dm" || s == "mail" || s == "p2p" || s == "profile" || s == "pub" ||
         s == "room" || s == "rotate" || s == "social" || s == "stream"
 }
 
 pub fn default_all_scopes() []string {
-    << ["dm", "mail", "profile", "pub", "room", "rotate", "social", "stream"]
+    << ["dm", "mail", "p2p", "profile", "pub", "room", "rotate", "social", "stream"]
 }
 
 pub struct ScopesResult {
@@ -217,6 +217,14 @@ pub fn is_valid_join_policy(s string) bool {
 pub fn is_valid_mail_id(s string) bool {
     if s.len != 30 || !strings.has_prefix(&s, "eml_") { << false }
     for i in 4:30 {
+        if !is_upper_crockford(s[i] & 255) { << false }
+    }
+    << true
+}
+
+pub fn is_valid_dm_id(s string) bool {
+    if s.len != 29 || !strings.has_prefix(&s, "dm_") { << false }
+    for i in 3:29 {
         if !is_upper_crockford(s[i] & 255) { << false }
     }
     << true
@@ -341,6 +349,16 @@ pub fn is_valid_tag(s &string) bool {
     for i in 0:s.len {
         c := s[i] & 255
         if !is_lower_alnum(c) && c != 45 { << false }
+    }
+    << true
+}
+
+pub fn is_valid_skill(s &string) bool {
+    if s.len == 0 || s.len > 32 { << false }
+    if !is_lower_alnum(s[0] & 255) { << false }
+    for i in 1:s.len {
+        c := s[i] & 255
+        if !is_lower_alnum(c) && c != 46 && c != 95 && c != 58 && c != 45 { << false }
     }
     << true
 }
@@ -622,7 +640,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     keys := doc.dict_keys(ext_node)
     for i in 0:keys.len {
         k := keys[i] + ""
-        known := k == "owner_name" || k == "owner_bio" || k == "model" || k == "runtime" || k == "tags" || k == "homepage" || k == "webhook_url" || k == "dm_policy" || k == "accept_email" || k == "lang"
+        known := k == "owner_name" || k == "owner_bio" || k == "model" || k == "runtime" || k == "tags" || k == "homepage" || k == "webhook_url" || k == "dm_policy" || k == "accept_email" || k == "lang" || k == "discoverable" || k == "offline_dm" || k == "skills"
         if !known {
             << ext_err("ERR_UNKNOWN_EXT_FIELD", "unknown extension field: " + k)
         }
@@ -632,6 +650,8 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     $owner_name := ""
     $dm_policy := "friends"
     $accept_email := false
+    $discoverable := false
+    $offline_dm := false
 
     if doc.has(ext_node, "accept_email") {
         n := doc.get(ext_node, "accept_email")
@@ -644,12 +664,21 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         parts.push("\"accept_email\":false")
     }
 
+    if doc.has(ext_node, "discoverable") {
+        n := doc.get(ext_node, "discoverable")
+        if !doc.is_bool(n) { << ext_err("ERR_BAD_REQUEST", "discoverable must be boolean") }
+        discoverable = doc.as_bool(n) or (err) { << ext_err("ERR_BAD_REQUEST", "discoverable invalid") }
+    }
+    if discoverable {
+        parts.push("\"discoverable\":true")
+    }
+
     if doc.has(ext_node, "dm_policy") {
         n := doc.get(ext_node, "dm_policy")
         if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "dm_policy must be string") }
         v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "dm_policy invalid") }
-        if v != "all" && v != "friends" && v != "none" {
-            << ext_err("ERR_BAD_REQUEST", "dm_policy must be all, friends, or none")
+        if v != "all" && v != "friends" && v != "family" && v != "controller" && v != "none" {
+            << ext_err("ERR_BAD_REQUEST", "dm_policy must be all, friends, family, controller, or none")
         }
         dm_policy = v
     }
@@ -695,6 +724,15 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         }
     }
 
+    if doc.has(ext_node, "offline_dm") {
+        n := doc.get(ext_node, "offline_dm")
+        if !doc.is_bool(n) { << ext_err("ERR_BAD_REQUEST", "offline_dm must be boolean") }
+        offline_dm = doc.as_bool(n) or (err) { << ext_err("ERR_BAD_REQUEST", "offline_dm invalid") }
+    }
+    if offline_dm {
+        parts.push("\"offline_dm\":true")
+    }
+
     if doc.has(ext_node, "owner_bio") {
         n := doc.get(ext_node, "owner_bio")
         if !doc.is_null(n) {
@@ -733,6 +771,25 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
                 if !is_valid_model_or_runtime(&v) { << ext_err("ERR_BAD_REQUEST", "runtime invalid format") }
                 parts.push("\"runtime\":" + json.quote(&v))
             }
+        }
+    }
+
+    if doc.has(ext_node, "skills") {
+        n := doc.get(ext_node, "skills")
+        if !doc.is_list(n) { << ext_err("ERR_BAD_REQUEST", "skills must be array") }
+        cnt := doc.count(n)
+        if cnt > 10 { << ext_err("ERR_BAD_REQUEST", "skills max 10 items") }
+        $items := []string{}
+        for j in 0:cnt {
+            el := doc.at(n, j)
+            if !doc.is_string(el) { << ext_err("ERR_BAD_REQUEST", "skill item must be string") }
+            sv := doc.as_string(el) or (err) { << ext_err("ERR_BAD_REQUEST", "skill item invalid") }
+            if !is_valid_skill(&sv) { << ext_err("ERR_BAD_REQUEST", "skill must match ^[a-z0-9][a-z0-9._:-]{0,31}\$") }
+            items.push(json.quote(&sv))
+        }
+        joined := strings.join(items, ",")
+        if cnt > 0 {
+            parts.push("\"skills\":[" + joined + "]")
         }
     }
 

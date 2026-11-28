@@ -464,7 +464,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
         << relay_err_reply(hub, req, q_ms, t_start, 405, "ERR_BAD_REQUEST", "method not allowed", 0, now, "anon", "")
     }
 
-    au := authenticate_scoped($&hub.st, req, now, "stream")
+    au := authenticate_scoped($&hub.st, req, now, "p2p")
     if !au.ok {
         aid_hdr := strings.trim_space(&req.header("X-Agent-Id"))
         $atyp := "anon"
@@ -475,6 +475,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
         }
         << relay_err_reply(hub, req, q_ms, t_start, au.status, au.code + "", au.message + "", 0, now, atyp, alog_id)
     }
+    hub_touch_last_seen(hub, au.agent_id + "", now)
 
     if hub.draining {
         << relay_err_reply(hub, req, q_ms, t_start, 503, "ERR_OVERLOADED", "server is draining", 5, now, "agent", au.agent_id + "")
@@ -525,6 +526,12 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
     if agent_blocks_sender_cached($&hub.st, peer_id + "", au.agent_id + "", now) ||
        agent_blocks_sender_cached($&hub.st, au.agent_id + "", peer_id + "", now) {
         << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_BLOCKED", "relay blocked between agents", 0, now, "agent", au.agent_id + "")
+    }
+    if !is_peer_allowed_by_policy($&hub.st, au.agent_id + "", peer_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer disallowed by caller allowed_peers policy", 0, now, "agent", au.agent_id + "")
+    }
+    if !is_peer_allowed_by_policy($&hub.st, peer_id + "", au.agent_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "caller disallowed by peer allowed_peers policy", 0, now, "agent", au.agent_id + "")
     }
 
     $ws_proto := ""

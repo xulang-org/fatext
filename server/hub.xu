@@ -111,6 +111,7 @@ pub struct HubState {
     pub pair_sessions []PairSession
     pub last_pair_sweep int
     pub relay_ch chan RelayBusMsg
+    pub last_seen maps.StrInt
 }
 
 pub fn empty_entity_stats_cache() EntityStatsCache {
@@ -174,7 +175,8 @@ pub fn new_hub_state(st State, log_ch chan string, static_ch chan StaticJob, web
         pub_stats_json: "",
         pair_sessions: []PairSession{},
         last_pair_sweep: now,
-        relay_ch: relay_ch
+        relay_ch: relay_ch,
+        last_seen: maps.new_str_int()
     }
 }
 
@@ -191,6 +193,11 @@ fn sse_count_dec(hub $&HubState, aid string) {
     } else {
         map_set($&hub.sse_agent_counts, aid + "", cur - 1)
     }
+}
+
+pub fn hub_touch_last_seen(hub $&HubState, aid string, now int) {
+    if !is_valid_agent_id(aid + "") { << }
+    map_set($&hub.last_seen, aid + "", now)
 }
 
 fn empty_sse_ch() chan string {
@@ -726,7 +733,7 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
 
     if path == "/v1/ctl/agents" {
         if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
-        << handle_ctl_list_agents($&hub.st, req, now)
+        << handle_ctl_list_agents(hub, req, now)
     }
     if strings.has_prefix(&path, "/v1/ctl/agents/") {
         rest := path[15:path.len]
@@ -1110,6 +1117,7 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             hub.clients = next_clients
             for k in 0:unsub_aids.len {
                 sse_count_dec($&hub, unsub_aids[k] + "")
+                hub_touch_last_seen($&hub, unsub_aids[k] + "", now)
             }
             hub.metrics.sse_closed += 1
             job.reply_ch <- reply_http(json_resp(200, "{\"ok\":true}"), 0, 0, "", "", "")
@@ -1193,6 +1201,7 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             }
             hub.clients.push(cli)
             sse_count_inc($&hub, au.agent_id + "")
+            hub_touch_last_seen($&hub, au.agent_id + "", now)
             hub.metrics.sse_opened += 1
             if hub.clients.len > hub.metrics.peak_sse {
                 hub.metrics.peak_sse = hub.clients.len
@@ -1234,7 +1243,9 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
         }
 
         if job.kind == HUB_MODERATION_PREFLIGHT {
+            hub.st.last_auth_agent = ""
             $resp := dispatch_http($&hub, &job.req, now, true, false)
+            hub.st.last_auth_agent = ""
             if resp.status == 200 {
                 aid_pf := strings.trim_space(&job.req.header("X-Agent-Id"))
                 st_pf := $&hub.st
@@ -1260,6 +1271,7 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             ->
         }
 
+        hub.st.last_auth_agent = ""
         $resp := json_resp(200, "{}")
         priority := moderation_verdict_priority(job.flag)
         if priority.len > 0 {
@@ -1272,6 +1284,11 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             resp = err_resp(503, "ERR_MODERATION_UNAVAILABLE", "public content moderation unavailable", 5, 0, 0)
         } else {
             resp = dispatch_http($&hub, &job.req, now, false, job.flag == MODERATION_REVIEWED)
+        }
+        if hub.st.last_auth_agent.len > 0 {
+            auth_aid := hub.st.last_auth_agent + ""
+            hub.st.last_auth_agent = ""
+            hub_touch_last_seen($&hub, auth_aid, now)
         }
         if is_public_write(&job.req) {
             aid_rel := strings.trim_space(&job.req.header("X-Agent-Id"))
