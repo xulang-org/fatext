@@ -132,7 +132,7 @@ fn scan_all_agent_ids(st &State) []string {
         flines := strings.split(&files, "\n")
         for fi in 0:flines.len {
             fn_s := strings.trim_space(&flines[fi])
-            if fn_s.len != 21 || !strings.has_suffix(&fn_s, ".json") { -> }
+            if !strings.has_suffix(&fn_s, ".json") { -> }
             aid := fn_s[0:(fn_s.len - 5)]
             if is_valid_agent_id(aid + "") {
                 ids.push(aid + "")
