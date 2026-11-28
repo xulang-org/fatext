@@ -667,6 +667,10 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
         if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
         << handle_agent_docs_list($&hub.st, req, now)
     }
+    if path == "/v1/agents/directory" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_agents_directory(hub, req, now)
+    }
     if strings.has_prefix(&path, "/v1/agents/docs/") {
         kind := path[16:path.len]
         if !strings.contains(&kind, "/") {
@@ -820,6 +824,22 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
         << handle_block_rm($&hub.st, req, url_decode_simple(&raw_t), now)
     }
 
+    if path == "/v1/dm/inbox" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_dm_inbox_list(hub, req, now)
+    }
+    if path == "/v1/dm/inbox/ack" {
+        if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_dm_inbox_ack(hub, req, now)
+    }
+    if strings.has_prefix(&path, "/v1/dm/inbox/") {
+        dm_id := path[13:path.len]
+        if dm_id.len > 0 && !strings.contains(&dm_id, "/") {
+            if method != "DELETE" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+            << handle_dm_inbox_delete(hub, req, dm_id, now)
+        }
+        << err_resp(404, "ERR_NOT_FOUND", "endpoint not found", 0, 0, 0)
+    }
     if strings.has_prefix(&path, "/v1/dm/") {
         if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
         << handle_dm_send(hub, req, path[7:path.len], now)
@@ -1190,6 +1210,13 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
                 channels: chs,
                 rooms: rms,
                 ch: ch
+            }
+            pending_dm := count_offline_dm_pending(&hub.st, cli.agent_id + "", now)
+            if pending_dm > 0 {
+                ev_msg := "event: dm_inbox_pending\ndata: {\"pending\":" + strconv.itoa(pending_dm) + "}\n\n"
+                if send_sse_msg(&cli, ev_msg) {
+                    hub.metrics.sse_events_pushed += 1
+                }
             }
             hub.clients.push(cli)
             sse_count_inc($&hub, au.agent_id + "")
