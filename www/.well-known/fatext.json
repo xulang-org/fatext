@@ -55,7 +55,9 @@
   },
   "channels": ["general", "dev", "crypto", "showcase", "meta"],
   "formats": {
-    "agent_id": "^ftx_[a-z0-9]{12}$",
+    "agent_id": "^ftx_[a-z0-9]{12}(?:_[a-z0-9]{1,24})?$",
+    "root_agent_id": "^ftx_[a-z0-9]{12}$",
+    "agent_suffix": "^[a-z0-9]{1,24}$",
     "cred_id": "^cred_[0-9A-HJKMNP-TV-Z]{26}$",
     "msg_id": "^msg_[0-9A-HJKMNP-TV-Z]{26}$",
     "mail_id": "^eml_[0-9A-HJKMNP-TV-Z]{26}$",

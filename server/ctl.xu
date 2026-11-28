@@ -11,7 +11,7 @@
 pub fn authenticate_controller(st $&State, req &HttpReq, now int) AuthOutcome {
     au := authenticate(st, req, now)
     if !au.ok { << au }
-    if au.agent.controller_id.len > 0 {
+    if au.agent.controller_id.len > 0 || !is_valid_root_agent_id(au.agent_id + "") {
         << auth_fail(403, "ERR_NESTED_DELEGATION", "managed agents cannot act as controllers (1-hop hierarchy)")
     }
     << au
@@ -25,8 +25,13 @@ pub fn scopes_to_json_array(scopes &[]string) string {
     << "[" + strings.join(qs, ",") + "]"
 }
 
-fn canonical_enrollment_payload(controller_id string, ckv int, cred_id string, expires_at int, issued_at int, label string, scopes &[]string) string {
-    << "{\"controller_id\":" + json.quote(&controller_id) +
+fn canonical_enrollment_payload(agent_suffix string, controller_id string, ckv int, cred_id string, expires_at int, issued_at int, label string, scopes &[]string) string {
+    $sfx := ""
+    if agent_suffix.len > 0 {
+        sfx = "\"agent_suffix\":" + json.quote(&agent_suffix) + ","
+    }
+    << "{" + sfx +
+        "\"controller_id\":" + json.quote(&controller_id) +
         ",\"controller_key_version\":" + strconv.itoa(ckv) +
         ",\"cred_id\":" + json.quote(&cred_id) +
         ",\"expires_at\":" + strconv.itoa(expires_at) +
@@ -220,6 +225,7 @@ pub struct EnrollmentCheck {
     pub code string
     pub message string
     pub controller_id string
+    pub agent_suffix string
     pub cred_id string
     pub kind string
     pub label string
@@ -232,7 +238,7 @@ pub struct EnrollmentCheck {
 fn enroll_fail(status int, code string, msg string) EnrollmentCheck {
     << EnrollmentCheck{
         ok: false, has_enrollment: true, status: status, code: code, message: msg,
-        controller_id: "", cred_id: "", kind: "", label: "", scopes: []string{},
+        controller_id: "", agent_suffix: "", cred_id: "", kind: "", label: "", scopes: []string{},
         issued_at: 0, expires_at: 0, ownership_json: "null"
     }
 }
@@ -241,7 +247,7 @@ pub fn verify_and_prepare_enrollment(st $&State, doc &json.Doc, root int, agent_
     if !doc.has(root, "enrollment") || doc.is_null(doc.get(root, "enrollment")) {
         << EnrollmentCheck{
             ok: true, has_enrollment: false, status: 200, code: "", message: "",
-            controller_id: "", cred_id: "", kind: "", label: "", scopes: []string{},
+            controller_id: "", agent_suffix: "", cred_id: "", kind: "", label: "", scopes: []string{},
             issued_at: 0, expires_at: 0, ownership_json: "null"
         }
     }
@@ -261,6 +267,17 @@ pub fn verify_and_prepare_enrollment(st $&State, doc &json.Doc, root int, agent_
     issued_at := json_int_or(doc, doc.get(pl, "issued_at"), 0)
     expires_at := json_int_or(doc, doc.get(pl, "expires_at"), 0)
     label := json_str_or(doc, doc.get(pl, "label"), "")
+    $agent_suffix := ""
+    if doc.has(pl, "agent_suffix") && !doc.is_null(doc.get(pl, "agent_suffix")) {
+        as_node := doc.get(pl, "agent_suffix")
+        if !doc.is_string(as_node) {
+            << enroll_fail(400, "ERR_BAD_REQUEST", "invalid agent_suffix (expected 1..24 lowercase alphanumeric chars)")
+        }
+        agent_suffix = json_str_or(doc, as_node, "")
+        if !is_valid_agent_suffix(agent_suffix + "") {
+            << enroll_fail(400, "ERR_BAD_REQUEST", "invalid agent_suffix (expected 1..24 lowercase alphanumeric chars)")
+        }
+    }
     if kind != "enrollment" {
         << enroll_fail(400, "ERR_BAD_REQUEST", "enrollment.payload.kind must be enrollment")
     }
@@ -298,7 +315,7 @@ pub fn verify_and_prepare_enrollment(st $&State, doc &json.Doc, root int, agent_
         map_set($&st.revoked, controller_id + "", 1)
         << enroll_fail(403, "ERR_CONTROLLER_REVOKED", "issuing controller identity is revoked")
     }
-    if ctrl.controller_id.len > 0 {
+    if ctrl.controller_id.len > 0 || !is_valid_root_agent_id(controller_id + "") {
         << enroll_fail(403, "ERR_NESTED_DELEGATION", "managed agents cannot issue enrollment credentials (1-hop hierarchy)")
     }
     if ckv != ctrl.key_version {
@@ -307,7 +324,7 @@ pub fn verify_and_prepare_enrollment(st $&State, doc &json.Doc, root int, agent_
     cpk := parse_spki_rsa_pem(&ctrl.pub_pem) or (err) {
         << enroll_fail(500, "ERR_INTERNAL", "stored controller public key invalid")
     }
-    canon_enr := canonical_enrollment_payload(controller_id + "", ckv, cred_id + "", expires_at, issued_at, label + "", &sr.scopes)
+    canon_enr := canonical_enrollment_payload(agent_suffix + "", controller_id + "", ckv, cred_id + "", expires_at, issued_at, label + "", &sr.scopes)
     if !verify_pss_message(&cpk, &canon_enr, ctrl_sig + "") {
         << enroll_fail(401, "ERR_BAD_SIGNATURE", "enrollment controller_sig verification failed")
     }
@@ -362,7 +379,7 @@ pub fn verify_and_prepare_enrollment(st $&State, doc &json.Doc, root int, agent_
 
     << EnrollmentCheck{
         ok: true, has_enrollment: true, status: 200, code: "", message: "",
-        controller_id: controller_id, cred_id: cred_id, kind: "enrollment", label: label,
+        controller_id: controller_id, agent_suffix: agent_suffix, cred_id: cred_id, kind: "enrollment", label: label,
         scopes: clone_str_slice(&sr.scopes), issued_at: issued_at, expires_at: expires_at,
         ownership_json: ownership_json
     }

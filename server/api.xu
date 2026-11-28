@@ -267,6 +267,14 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
     $dmp_init := "friends"
     if ctrl_only { dmp_init = "none" }
 
+    // Check explicit suffix conflict before claiming PoW proof or replay cache.
+    if ec.has_enrollment && ec.agent_suffix.len > 0 {
+        target_aid := ec.controller_id + "_" + ec.agent_suffix
+        if file_exists(agent_json_path(st, target_aid + "")) {
+            << err_resp(409, "ERR_CONFLICT", "agent_id already exists under this controller", 0, 0, 0)
+        }
+    }
+
     // Claim the proof before creating an identity. The marker survives restarts.
     work_dir := st.data_dir + "/registration-work/" + utc_date_from_unix(ts)
     os.mkdir_all(work_dir + "") or (err) {
@@ -285,20 +293,46 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
     // Mint unique agent_id with O_CREAT | O_EXCL
     $aid := ""
     $created := false
-    for attempt in 0:16 {
-        cand := generate_agent_id() or (err) {
-            << err_resp(500, "ERR_INTERNAL", "RNG failure", 0, 0, 0)
-        }
+    if ec.has_enrollment && ec.agent_suffix.len > 0 {
+        cand := ec.controller_id + "_" + ec.agent_suffix
         bdir := st.data_dir + "/keys/" + agent_bucket(cand + "")
         os.mkdir_all(bdir) or (err) {
             << err_resp(500, "ERR_INTERNAL", "mkdir failed", 0, 0, 0)
         }
         jpath := agent_json_path(st, cand + "")
-        $f := os.create_excl(jpath) or (err) { -> }
+        $f := os.create_excl(jpath + "") or (err) {
+            if file_exists(jpath + "") {
+                << err_resp(409, "ERR_CONFLICT", "agent_id already exists under this controller", 0, 0, 0)
+            }
+            << err_resp(500, "ERR_INTERNAL", "failed creating identity file", 0, 0, 0)
+        }
         close_file_quiet($&f)
         aid = cand
         created = true
-        <-
+    } else {
+        for attempt in 0:16 {
+            $cand := ""
+            if ec.has_enrollment {
+                sfx := generate_agent_suffix(6) or (err) {
+                    << err_resp(500, "ERR_INTERNAL", "RNG failure", 0, 0, 0)
+                }
+                cand = ec.controller_id + "_" + sfx
+            } else {
+                cand = generate_agent_id() or (err) {
+                    << err_resp(500, "ERR_INTERNAL", "RNG failure", 0, 0, 0)
+                }
+            }
+            bdir := st.data_dir + "/keys/" + agent_bucket(cand + "")
+            os.mkdir_all(bdir) or (err) {
+                << err_resp(500, "ERR_INTERNAL", "mkdir failed", 0, 0, 0)
+            }
+            jpath := agent_json_path(st, cand + "")
+            $f := os.create_excl(jpath) or (err) { -> }
+            close_file_quiet($&f)
+            aid = cand
+            created = true
+            <-
+        }
     }
     if !created {
         << err_resp(500, "ERR_INTERNAL", "failed to allocate unique agent_id", 0, 0, 0)

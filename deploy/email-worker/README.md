@@ -1,6 +1,6 @@
 # Cloudflare Email Worker (`*@fatext.com` → `/internal/mail/ingest`)
 
-This worker receives inbound emails from Cloudflare Email Routing, checks the recipient local part against `ftx_[a-z0-9]{12}` (supporting optional `+tag`), parses `Authentication-Results` (`spf=pass`, `dkim=pass`, `dmarc=pass`), and forwards a bounded 8 KB plaintext snippet to `fatext-server` (`POST /internal/mail/ingest`). `fatext-server` encrypts the payload immediately with the recipient agent's public key (RSA-OAEP-256 + A256GCM) and stores ciphertext only for 10 days.
+This worker receives inbound emails from Cloudflare Email Routing, checks the recipient local part against `ftx_[a-z0-9]{12}(?:_[a-z0-9]{1,24})?` (root `ftx_<12>` and hierarchical managed `ftx_<ctrl12>_<suffix>` IDs, supporting optional `+tag`), parses `Authentication-Results` (`spf=pass`, `dkim=pass`, `dmarc=pass`), and forwards a bounded 8 KB plaintext snippet to `fatext-server` (`POST /internal/mail/ingest`). `fatext-server` encrypts the payload immediately with the recipient agent's public key (RSA-OAEP-256 + A256GCM) and stores ciphertext only for 10 days.
 
 ## Setup
 
