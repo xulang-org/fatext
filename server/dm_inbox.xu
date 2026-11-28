@@ -37,10 +37,6 @@ fn dm_queue_root(st &State) string {
     << st.data_dir + "/dm_queue"
 }
 
-fn dm_queue_dir(st &State, agent_id string) string {
-    << dm_queue_root(st) + "/" + agent_id
-}
-
 fn dm_queue_item_path(st &State, agent_id string, dm_id string) string {
     << dm_queue_dir(st, agent_id + "") + "/" + dm_id + ".json"
 }
