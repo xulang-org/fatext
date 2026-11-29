@@ -82,6 +82,18 @@ pub fn verify_pss_message(pk &rsa.PublicKey, msg &string, sig_b64 string) bool {
     << rc == 0
 }
 
+pub fn sign_pss_message(priv &rsa.PrivateKey, msg &string) string {
+    hashed := sha256.sum256_bytes(msg + "")
+    sig := oaep.sign_pss(priv, rsa.SHA256, &hashed) >>>
+    << base64.encode_to_string(sig)
+}
+
+pub fn encode_rsa_public_pem(pk &rsa.PublicKey) string {
+    der := encode_rsa_spki_der(pk) >>>
+    blk := pem.Block{typ: "PUBLIC KEY", keys: []string{}, vals: []string{}, bytes: der, rest: ""}
+    << normalize_pem(&pem.encode_to_memory(&blk))
+}
+
 pub fn verify_request_sig(pk &rsa.PublicKey, method string, raw_path string, ts string, body &string, sig_b64 string) bool {
     body_hex := sha256.sum256(body + "")
     sts := method + "\n" + raw_path + "\n" + ts + "\n" + body_hex

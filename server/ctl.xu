@@ -672,6 +672,9 @@ pub fn handle_ctl_grant_credential(hub $&HubState, req &HttpReq, aid string, now
     sync_controller_agent_roster($&hub.st, au.agent_id + "", aid + "", cred_id + "", "agent_cert", lbl + "", &sr.scopes, next_ost + "", iat, exp) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed syncing controller agent roster", 0, 0, 0)
     }
+    idlog_record_ctl_bind($&hub.st, aid + "", au.agent_id + "", pl_ckv, cred_id + "", "agent_cert", &ctrl_sig, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording ctl_bind identity event", 0, 0, 0)
+    }
     log_event_json(hub.log_ch, now, "ctl_control",
         "\"action\":\"grant\",\"controller_id\":" + json.quote(&au.agent_id) + ",\"agent_id\":" + json.quote(&aid) + ",\"cred_id\":" + json.quote(&cred_id))
     << json_resp(200, "{\"ok\":true,\"controller_id\":" + json.quote(&au.agent_id) + ",\"agent_id\":" + json.quote(&aid) + ",\"cred_id\":" + json.quote(&cred_id) + ",\"kind\":\"agent_cert\",\"status\":" + json.quote(&next_ost) + "}")
@@ -830,6 +833,9 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
     sync_controller_agent_roster($&hub.st, au.agent_id + "", aid + "", cred_id + "", "agent_cert", lbl + "", &sr.scopes, next_ost + "", iat, exp) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed syncing new controller roster", 0, 0, 0)
     }
+    idlog_record_ctl_transfer($&hub.st, aid + "", from_ctrl_id + "", from_ckv, au.agent_id + "", pl_ckv, cred_id + "", &from_sig, &ctrl_sig, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording ctl_transfer identity event", 0, 0, 0)
+    }
     log_event_json(hub.log_ch, now, "ctl_transfer",
         "\"agent_id\":" + json.quote(&aid) +
         ",\"from_controller_id\":" + json.quote(&from_ctrl_id) +
@@ -985,6 +991,9 @@ pub fn handle_ctl_revoke_agent(hub $&HubState, req &HttpReq, aid string, now int
     rev_line := "{\"agent_id\":" + json.quote(&aid) + ",\"successor_id\":" + succ_json + ",\"revoked_by\":" + json.quote(&au.agent_id) + ",\"revoked_at\":" + strconv.itoa(now) + "}"
     append_jsonl_quiet(hub.st.data_dir + "/keys/revoked.jsonl", rev_line)
     state_mark_revoked($&hub.st, aid + "")
+    idlog_record_key_revoke($&hub.st, aid + "", ag.key_version, au.agent_id + "", succ_id + "", &au.sig_b64, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording ctl revoke identity event", 0, 0, 0)
+    }
     hub.st.home_cache_ver += 1
     hub_disconnect_agent(hub, aid + "")
     log_event_json(hub.log_ch, now, "ctl_control",

@@ -144,6 +144,7 @@ pub struct State {
     pub room_raw_cache maps.StrStr
     pub last_map_sweep int
     pub last_auth_agent string
+    pub idlog IdlogState
 }
 
 pub fn new_state(addr string, data_dir string, www_dir string, templates_dir string, dl_dir string, pow_bits int, mail_secret string, ip_rpm int) State {
@@ -214,7 +215,8 @@ pub fn new_state(addr string, data_dir string, www_dir string, templates_dir str
         agent_blocks_flat: maps.new_str_str(),
         room_raw_cache: maps.new_str_str(),
         last_map_sweep: 0,
-        last_auth_agent: ""
+        last_auth_agent: "",
+        idlog: empty_idlog_state()
     }
 }
 
@@ -307,6 +309,42 @@ pub fn dm_queue_dir(st &State, aid string) string {
 
 pub fn room_queue_dir(st &State, aid string) string {
     << st.data_dir + "/room_queue/" + aid
+}
+
+pub fn idlog_dir(st &State) string {
+    << st.data_dir + "/idlog"
+}
+
+pub fn idlog_seg_dir(st &State) string {
+    << st.data_dir + "/idlog/seg"
+}
+
+pub fn idlog_lock_path(st &State) string {
+    << st.data_dir + "/idlog/idlog.lock"
+}
+
+pub fn idlog_checkpoints_path(st &State) string {
+    << st.data_dir + "/idlog/checkpoints.jsonl"
+}
+
+pub fn idlog_head_path(st &State) string {
+    << st.data_dir + "/idlog/head.sig.json"
+}
+
+pub fn idlog_pending_path(st &State) string {
+    << st.data_dir + "/idlog/pending.json"
+}
+
+pub fn idlog_tail_path(st &State, seg int) string {
+    << st.data_dir + "/idlog/tail-" + pad6(seg) + ".jsonl"
+}
+
+pub fn idlog_seg_gz_path(st &State, seg int) string {
+    << st.data_dir + "/idlog/seg/" + pad6(seg) + ".jsonl.gz"
+}
+
+pub fn idlog_seg_sig_path(st &State, seg int) string {
+    << st.data_dir + "/idlog/seg/" + pad6(seg) + ".sig.json"
 }
 
 pub fn write_atomic(path string, data &string) int {

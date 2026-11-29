@@ -305,13 +305,16 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
     enc_pl := json_encode_or(&doc, pl, "")
     $old_ok := false
     $new_ok := false
+    $signed_pl := ""
     if raw_pl.len > 0 {
         old_ok = verify_pss_message(&old_pk, &raw_pl, old_sig + "")
         new_ok = verify_pss_message(&new_pk, &raw_pl, new_sig + "")
+        if old_ok && new_ok { signed_pl = raw_pl + "" }
     }
     if (!old_ok || !new_ok) && enc_pl.len > 0 {
         old_ok = verify_pss_message(&old_pk, &enc_pl, old_sig + "")
         new_ok = verify_pss_message(&new_pk, &enc_pl, new_sig + "")
+        if old_ok && new_ok { signed_pl = enc_pl + "" }
     }
     if !old_ok || !new_ok {
         << err_resp(401, "ERR_BAD_SIGNATURE", "dual payload signature verification failed", 0, 0, 0)
@@ -372,6 +375,9 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
     }
     write_atomic(agent_pem_path(&hub.st, aid + ""), &norm_new_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed saving rotated public pem", 0, 0, 0)
+    }
+    idlog_record_key_rotate($&hub.st, aid + "", au.key_version, pl_kv, &norm_new_pem, &signed_pl, &old_sig, &new_sig, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording key_rotate identity event", 0, 0, 0)
     }
     invalidate_agent_cache($&hub.st, aid + "")
     hub_disconnect_agent(hub, aid + "")
