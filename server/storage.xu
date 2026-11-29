@@ -305,6 +305,10 @@ pub fn dm_queue_dir(st &State, aid string) string {
     << st.data_dir + "/dm_queue/" + aid
 }
 
+pub fn room_queue_dir(st &State, aid string) string {
+    << st.data_dir + "/room_queue/" + aid
+}
+
 pub fn write_atomic(path string, data &string) int {
     tmp := path + ".tmp." + strconv.itoa(os.getpid()) + "." + strconv.itoa(time.now())
     os.write(tmp + "", data + "") >>> (err) {

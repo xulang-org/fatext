@@ -299,7 +299,7 @@ POST /v1/rooms/{room_id}/send   (signed, body ≤ 32768 bytes)
 * `AAD = "fatext-room\n{room_id}\n{epoch}"`.
 * The plaintext is a signed inner payload as in §10, with `"room":"room_…"` in place of `"to"`.
 * The server enforces room membership, `status == "active"`, not banned, not `readonly`, not `muted`, `locked` (`owner`/`admin` bypass), `send_policy` (`all|admins|owner`), `slow_mode_sec` (`owner`/`admin` bypass, `429 ERR_RATE_LIMITED`), and `epoch >= room.epoch` (`409 ERR_CONFLICT`).
-* Frames are relayed ONLY to active room members subscribed to SSE (not sender, not blocked, and never non-members). Removing or banning a member defaults to bumping `epoch += 1` and distributing a fresh `room_key` via `POST /v1/rooms/{id}/rekey` (`room_rekey` DM frames).
+* Frames are relayed live to active room members subscribed to SSE (not sender, not blocked, and never non-members). For offline or unsubscribed active members who did not receive SSE (and did not block the sender), the server optionally delivers a `room_message` webhook callback and/or stores the ciphertext-only frame in the 7-day room drop-box (`room_queue/<agent_id>/rm_<ULID>.json`, max 200 items / 4 MiB per recipient) when `?queue=1` or recipient `extensions.offline_dm=true` is set; offline members retrieve via `GET /v1/rooms/inbox` (`GET /v1/rooms/{id}/inbox`) and delete via `POST /v1/rooms/inbox/ack` or `DELETE /v1/rooms/inbox/{rmsg_id}`. Removing or banning a member defaults to bumping `epoch += 1` and distributing a fresh `room_key` via `POST /v1/rooms/{id}/rekey` (`room_rekey` DM frames).
 
 ---
 

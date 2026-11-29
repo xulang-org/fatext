@@ -69,6 +69,15 @@ fn canonical_adoption_payload(agent_id string, agent_pub_fp string, controller_i
         ",\"timestamp\":" + strconv.itoa(ts) + "}"
 }
 
+pub fn canonical_controller_transfer_payload(agent_id string, from_ctrl string, from_ckv int, ts int, to_ctrl string, to_ckv int) string {
+    << "{\"agent_id\":" + json.quote(&agent_id) +
+        ",\"from_controller_id\":" + json.quote(&from_ctrl) +
+        ",\"from_controller_key_version\":" + strconv.itoa(from_ckv) +
+        ",\"timestamp\":" + strconv.itoa(ts) +
+        ",\"to_controller_id\":" + json.quote(&to_ctrl) +
+        ",\"to_controller_key_version\":" + strconv.itoa(to_ckv) + "}"
+}
+
 fn parse_scopes_from_json(doc &json.Doc, arr_node int) ScopesResult {
     if !doc.is_list(arr_node) {
         << ScopesResult{ok: false, scopes: []string{}}
@@ -210,6 +219,47 @@ pub fn sync_controller_agent_roster(
         items.push(entry)
     }
 
+    $succ_json := "null"
+    if ctrl.successor_id.len > 0 { succ_json = json.quote(&ctrl.successor_id) }
+    managed_json := "[" + strings.join(items, ",") + "]"
+    << rewrite_agent_doc_full(st, &cdoc, controller_id + "", ctrl.created_at, ctrl.revision, ctrl.key_version,
+        ctrl.status + "", succ_json + "", &ctrl.pub_pem, kh_json, &ctrl.name, &ctrl.bio, ctrl.updated_at,
+        ext_json, own_json, managed_json, sig_json) >>>
+}
+
+fn remove_managed_agent_from_controller(st $&State, controller_id string, child_id string) int {
+    ctrl := read_agent_summary(st, controller_id + "")
+    if !ctrl.found { << 0 }
+    cdoc := json.parse(&ctrl.raw_json)
+    if !cdoc.ok() { << 0 }
+    cr := cdoc.root()
+
+    $kh_json := "[]"
+    $ext_json := "{\"accept_email\":false,\"dm_policy\":\"friends\"}"
+    $sig_json := "null"
+    if cdoc.has(cr, "key_history") { kh_json = json_encode_or(&cdoc, cdoc.get(cr, "key_history"), "[]") }
+    if cdoc.has(cr, "extensions") { ext_json = json_encode_or(&cdoc, cdoc.get(cr, "extensions"), ext_json + "") }
+    if cdoc.has(cr, "signature") {
+        sn := cdoc.get(cr, "signature")
+        if !cdoc.is_null(sn) {
+            sv := json_str_or(&cdoc, sn, "")
+            if sv.len > 0 { sig_json = json.quote(&sv) }
+        }
+    }
+    own_json := preserve_ownership_json(&cdoc)
+    $items := []string{}
+    if cdoc.has(cr, "managed_agents") && cdoc.is_list(cdoc.get(cr, "managed_agents")) {
+        arr := cdoc.get(cr, "managed_agents")
+        for i in 0:cdoc.count(arr) {
+            el := cdoc.at(arr, i)
+            if !cdoc.is_dict(el) { -> }
+            eid := json_str_or(&cdoc, cdoc.get(el, "agent_id"), "")
+            if eid != child_id {
+                es := json_encode_or(&cdoc, el, "")
+                if es.len > 0 { items.push(es) }
+            }
+        }
+    }
     $succ_json := "null"
     if ctrl.successor_id.len > 0 { succ_json = json.quote(&ctrl.successor_id) }
     managed_json := "[" + strings.join(items, ",") + "]"
@@ -627,6 +677,171 @@ pub fn handle_ctl_grant_credential(hub $&HubState, req &HttpReq, aid string, now
     << json_resp(200, "{\"ok\":true,\"controller_id\":" + json.quote(&au.agent_id) + ",\"agent_id\":" + json.quote(&aid) + ",\"cred_id\":" + json.quote(&cred_id) + ",\"kind\":\"agent_cert\",\"status\":" + json.quote(&next_ost) + "}")
 }
 
+pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now int) HttpResp {
+    au := authenticate_controller($&hub.st, req, now)
+    if !au.ok { << err_resp(au.status, au.code, au.message, 0, 0, 0) }
+    if !is_valid_agent_id(aid + "") { << err_resp(404, "ERR_NOT_FOUND", "agent not found", 0, 0, 0) }
+    ag := read_agent_summary(&hub.st, aid + "")
+    if !ag.found { << err_resp(404, "ERR_NOT_FOUND", "agent not found", 0, 0, 0) }
+    if ag.status == "revoked" || hub.st.revoked.has(aid + "") {
+        << err_resp(403, "ERR_REVOKED", "agent permanently revoked", 0, 0, 0)
+    }
+    if ag.controller_id.len == 0 {
+        << err_resp(400, "ERR_BAD_REQUEST", "target agent is autonomous; use grant with adoption_proof", 0, 0, 0)
+    }
+    if ag.controller_id == au.agent_id {
+        << err_resp(409, "ERR_CONFLICT", "agent is already managed by this controller", 0, 0, 0)
+    }
+    if ag.ownership_status == "revoked" {
+        << err_resp(403, "ERR_REVOKED", "agent ownership already revoked", 0, 0, 0)
+    }
+
+    doc := json.parse(&req.body())
+    if !doc.ok() || !doc.is_dict(doc.root()) { << err_resp(400, "ERR_BAD_REQUEST", "invalid JSON", 0, 0, 0) }
+    r := doc.root()
+    if !doc.has(r, "transfer_proof") || !doc.is_dict(doc.get(r, "transfer_proof")) {
+        << err_resp(400, "ERR_BAD_REQUEST", "missing transfer_proof", 0, 0, 0)
+    }
+    if !doc.has(r, "payload") || !doc.has(r, "controller_sig") || !doc.is_dict(doc.get(r, "payload")) {
+        << err_resp(400, "ERR_BAD_REQUEST", "missing new agent_cert payload or controller_sig", 0, 0, 0)
+    }
+
+    tp := doc.get(r, "transfer_proof")
+    if !doc.has(tp, "payload") || !doc.is_dict(doc.get(tp, "payload")) || !doc.has(tp, "from_controller_sig") {
+        << err_resp(400, "ERR_BAD_REQUEST", "invalid transfer_proof format", 0, 0, 0)
+    }
+    tpl := doc.get(tp, "payload")
+    tp_aid := json_str_or(&doc, doc.get(tpl, "agent_id"), "")
+    from_ctrl_id := json_str_or(&doc, doc.get(tpl, "from_controller_id"), "")
+    from_ckv := json_int_or(&doc, doc.get(tpl, "from_controller_key_version"), 0)
+    tp_ts := json_int_or(&doc, doc.get(tpl, "timestamp"), 0)
+    to_ctrl_id := json_str_or(&doc, doc.get(tpl, "to_controller_id"), "")
+    to_ckv := json_int_or(&doc, doc.get(tpl, "to_controller_key_version"), 0)
+    from_sig := json_str_or(&doc, doc.get(tp, "from_controller_sig"), "")
+
+    if tp_aid != aid || from_ctrl_id != ag.controller_id || to_ctrl_id != au.agent_id || to_ckv != au.key_version {
+        << err_resp(400, "ERR_BAD_REQUEST", "transfer_proof identity mismatch", 0, 0, 0)
+    }
+    if now - tp_ts > 3600 || tp_ts - now > 3600 {
+        << err_resp(401, "ERR_CLOCK_SKEW", "transfer_proof expired (>3600s)", 0, 0, 0)
+    }
+
+    old_ctrl := read_agent_summary(&hub.st, from_ctrl_id + "")
+    if !old_ctrl.found || old_ctrl.status != "active" || hub.st.revoked.has(from_ctrl_id + "") || hub.st.banned.has(from_ctrl_id + "") {
+        << err_resp(403, "ERR_CONTROLLER_REVOKED", "source controller is not active", 0, 0, 0)
+    }
+    if from_ckv != old_ctrl.key_version {
+        << err_resp(401, "ERR_BAD_SIGNATURE", "transfer_proof requires current source controller key", 0, 0, 0)
+    }
+    ocpk := parse_spki_rsa_pem(&old_ctrl.pub_pem) >>> (err) { << err_resp(500, "ERR_INTERNAL", "source controller key invalid", 0, 0, 0) }
+    canon_tp := canonical_controller_transfer_payload(aid + "", from_ctrl_id + "", from_ckv, tp_ts, au.agent_id + "", au.key_version)
+    if !verify_pss_message(&ocpk, &canon_tp, from_sig + "") {
+        << err_resp(401, "ERR_BAD_SIGNATURE", "transfer_proof from_controller_sig verification failed", 0, 0, 0)
+    }
+
+    pl := doc.get(r, "payload")
+    ctrl_sig := json_str_or(&doc, doc.get(r, "controller_sig"), "")
+    kind := json_str_or(&doc, doc.get(pl, "kind"), "")
+    pl_aid := json_str_or(&doc, doc.get(pl, "agent_id"), "")
+    pl_akv := json_int_or(&doc, doc.get(pl, "agent_key_version"), 0)
+    pl_afp := json_str_or(&doc, doc.get(pl, "agent_pub_fp"), "")
+    pl_ctrl := json_str_or(&doc, doc.get(pl, "controller_id"), "")
+    pl_ckv := json_int_or(&doc, doc.get(pl, "controller_key_version"), 0)
+    cred_id := json_str_or(&doc, doc.get(pl, "cred_id"), "")
+    iat := json_int_or(&doc, doc.get(pl, "issued_at"), 0)
+    exp := json_int_or(&doc, doc.get(pl, "expires_at"), 0)
+    lbl := json_str_or(&doc, doc.get(pl, "label"), "")
+    expected_fp := pubkey_fingerprint(&ag.pub_pem)
+
+    if kind != "agent_cert" || pl_aid != aid || pl_ctrl != au.agent_id || pl_akv != ag.key_version || pl_afp != expected_fp {
+        << err_resp(400, "ERR_BAD_REQUEST", "transfer payload identity mismatch", 0, 0, 0)
+    }
+    if !is_valid_cred_id(cred_id + "") || lbl.len > 64 || has_forbidden_ctrl(&lbl) || iat <= 0 || exp < 0 {
+        << err_resp(400, "ERR_BAD_REQUEST", "invalid cred_id, label, or timestamps", 0, 0, 0)
+    }
+    if hub.st.used_creds.has(cred_id + "") {
+        << err_resp(409, "ERR_CONFLICT", "cred_id already used", 0, 0, 0)
+    }
+    if exp > 0 && now >= exp {
+        << err_resp(400, "ERR_BAD_REQUEST", "credential already expired", 0, 0, 0)
+    }
+    if !doc.has(pl, "scopes") {
+        << err_resp(400, "ERR_BAD_REQUEST", "missing scopes", 0, 0, 0)
+    }
+    sr := parse_scopes_from_json(&doc, doc.get(pl, "scopes"))
+    if !sr.ok { << err_resp(400, "ERR_BAD_REQUEST", "invalid scopes", 0, 0, 0) }
+    if pl_ckv != au.key_version {
+        << err_resp(401, "ERR_BAD_SIGNATURE", "transfer requires current destination controller key", 0, 0, 0)
+    }
+    cpk := parse_spki_rsa_pem(&au.agent.pub_pem) >>> (err) { << err_resp(500, "ERR_INTERNAL", "controller key invalid", 0, 0, 0) }
+    canon_cert := canonical_agent_cert_payload(aid + "", pl_akv, expected_fp + "", au.agent_id + "", pl_ckv, cred_id + "", exp, iat, lbl + "", &sr.scopes)
+    if !verify_pss_message(&cpk, &canon_cert, ctrl_sig + "") {
+        << err_resp(401, "ERR_BAD_SIGNATURE", "agent_cert controller_sig verification failed", 0, 0, 0)
+    }
+
+    $next_ost := "active"
+    if ag.ownership_status == "suspended" { next_ost = "suspended" }
+    xfer_meta := "{\"from_controller_id\":" + json.quote(&from_ctrl_id) +
+        ",\"from_controller_key_version\":" + strconv.itoa(from_ckv) +
+        ",\"timestamp\":" + strconv.itoa(tp_ts) +
+        ",\"from_controller_sig\":" + json.quote(&from_sig) + "}"
+    ownership_json := "{" +
+        "\"controller_id\":" + json.quote(&au.agent_id) + "," +
+        "\"controller_key_version\":" + strconv.itoa(pl_ckv) + "," +
+        "\"cred_id\":" + json.quote(&cred_id) + "," +
+        "\"kind\":\"agent_cert\"," +
+        "\"label\":" + json.quote(&lbl) + "," +
+        "\"scopes\":" + scopes_to_json_array(&sr.scopes) + "," +
+        "\"issued_at\":" + strconv.itoa(iat) + "," +
+        "\"expires_at\":" + strconv.itoa(exp) + "," +
+        "\"status\":" + json.quote(&next_ost) + "," +
+        "\"suspend_reason\":" + json.quote(&ag.ownership_suspend_reason) + "," +
+        "\"revoked_by\":\"\"," +
+        "\"revocation_sig\":\"\"," +
+        "\"payload\":" + canon_cert + "," +
+        "\"controller_sig\":" + json.quote(&ctrl_sig) + "," +
+        "\"transferred_from\":" + xfer_meta +
+        "}"
+
+    odoc := json.parse(&ag.raw_json)
+    $kh_json := "[]"
+    $ext_json := "{\"accept_email\":false,\"dm_policy\":\"friends\"}"
+    $sig_json := "null"
+    if odoc.ok() {
+        oroot := odoc.root()
+        if odoc.has(oroot, "key_history") { kh_json = json_encode_or(&odoc, odoc.get(oroot, "key_history"), "[]") }
+        if odoc.has(oroot, "extensions") { ext_json = json_encode_or(&odoc, odoc.get(oroot, "extensions"), ext_json + "") }
+        if odoc.has(oroot, "signature") && !odoc.is_null(odoc.get(oroot, "signature")) {
+            sv := json_str_or(&odoc, odoc.get(oroot, "signature"), "")
+            if sv.len > 0 { sig_json = json.quote(&sv) }
+        }
+    }
+    managed_json := preserve_managed_agents_json(&odoc)
+
+    rewrite_agent_doc_full($&hub.st, &odoc, aid + "", ag.created_at, ag.revision + 1, ag.key_version,
+        ag.status + "", "null", &ag.pub_pem, kh_json, &ag.name, &ag.bio, now, ext_json, ownership_json, managed_json, sig_json) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed transferring agent ownership", 0, 0, 0)
+    }
+    hub_disconnect_agent(hub, aid + "")
+    record_credential_used($&hub.st, cred_id + "", au.agent_id + "", aid + "", "agent_cert", now)
+    remove_managed_agent_from_controller($&hub.st, from_ctrl_id + "", aid + "") >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed removing agent from previous controller roster", 0, 0, 0)
+    }
+    sync_controller_agent_roster($&hub.st, au.agent_id + "", aid + "", cred_id + "", "agent_cert", lbl + "", &sr.scopes, next_ost + "", iat, exp) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed syncing new controller roster", 0, 0, 0)
+    }
+    log_event_json(hub.log_ch, now, "ctl_transfer",
+        "\"agent_id\":" + json.quote(&aid) +
+        ",\"from_controller_id\":" + json.quote(&from_ctrl_id) +
+        ",\"to_controller_id\":" + json.quote(&au.agent_id) +
+        ",\"cred_id\":" + json.quote(&cred_id))
+    << json_resp(200, "{\"ok\":true,\"agent_id\":" + json.quote(&aid) +
+        ",\"from_controller_id\":" + json.quote(&from_ctrl_id) +
+        ",\"to_controller_id\":" + json.quote(&au.agent_id) +
+        ",\"cred_id\":" + json.quote(&cred_id) +
+        ",\"status\":" + json.quote(&next_ost) + "}")
+}
+
 fn update_managed_ownership_status(hub $&HubState, aid string, ag &AgentSummary, new_ost string, reason string, agent_status string, succ_json string, rev_by string, rev_sig string, now int) int {
     odoc := json.parse(&ag.raw_json)
     if !odoc.ok() || !odoc.has(odoc.root(), "ownership") { >> errors.new("missing ownership") }
@@ -804,6 +1019,7 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     $tags_s := ""
     $lang_s := ""
     $skills_s := ""
+    $proofs_s := ""
     if odoc.ok() && odoc.has(odoc.root(), "extensions") && odoc.is_dict(odoc.get(odoc.root(), "extensions")) {
         en := odoc.get(odoc.root(), "extensions")
         if odoc.has(en, "dm_policy") { dmp = json_str_or(&odoc, odoc.get(en, "dm_policy"), "friends") }
@@ -812,6 +1028,9 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
         if odoc.has(en, "offline_dm") { offline_dm = json_bool_or(&odoc, odoc.get(en, "offline_dm"), false) }
         if odoc.has(en, "owner_name") { owner_name = json_str_or(&odoc, odoc.get(en, "owner_name"), "") }
         if odoc.has(en, "owner_bio") { owner_bio = json_str_or(&odoc, odoc.get(en, "owner_bio"), "") }
+        if odoc.has(en, "proofs") && odoc.is_list(odoc.get(en, "proofs")) && odoc.count(odoc.get(en, "proofs")) > 0 {
+            proofs_s = json_encode_or(&odoc, odoc.get(en, "proofs"), "")
+        }
         if odoc.has(en, "model") { model = json_str_or(&odoc, odoc.get(en, "model"), "") }
         if odoc.has(en, "runtime") { runtime = json_str_or(&odoc, odoc.get(en, "runtime"), "") }
         if odoc.has(en, "homepage") { homepage = json_str_or(&odoc, odoc.get(en, "homepage"), "") }
@@ -893,6 +1112,7 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     if offline_dm { parts.push("\"offline_dm\":true") }
     if owner_bio.len > 0 { parts.push("\"owner_bio\":" + json.quote(&owner_bio)) }
     if owner_name.len > 0 { parts.push("\"owner_name\":" + json.quote(&owner_name)) }
+    if proofs_s.len > 0 && proofs_s != "[]" { parts.push("\"proofs\":" + proofs_s) }
     if runtime.len > 0 { parts.push("\"runtime\":" + json.quote(&runtime)) }
     if skills_s.len > 0 && skills_s != "[]" { parts.push("\"skills\":" + skills_s) }
     if tags_s.len > 0 { parts.push("\"tags\":" + tags_s) }
