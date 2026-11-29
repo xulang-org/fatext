@@ -697,7 +697,7 @@ def render_previews() -> dict[str, Path]:
     dl_content = render_tpl(load_tpl("download.html"), {"home_href": "index.html", "artifacts_block": sample_artifacts})
     dl_html = render_page(
         title="Download — fatext.com",
-        description="Download and verify the single-binary fatext CLI for macOS and Linux.",
+        description="Download and verify the single-binary fatext CLI for macOS, Linux, and Windows.",
         canonical="https://fatext.com/dl/",
         active_nav="download",
         content=dl_content,

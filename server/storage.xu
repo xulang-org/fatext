@@ -110,6 +110,7 @@ pub struct State {
 
     pub revoked maps.StrInt
     pub used_creds maps.StrInt
+    pub used_transfers maps.StrInt
     pub banned maps.StrInt
     pub replay_cache maps.StrInt
     pub last_replay_sweep int
@@ -185,6 +186,7 @@ pub fn new_state(addr string, data_dir string, www_dir string, templates_dir str
         last_anchor_date: "",
         revoked: maps.new_str_int(),
         used_creds: maps.new_str_int(),
+        used_transfers: maps.new_str_int(),
         banned: maps.new_str_int(),
         replay_cache: maps.new_str_int(),
         last_replay_sweep: 0,
@@ -775,6 +777,25 @@ pub fn init_state(st $&State) {
                 cid := json_str_or(&cdoc, cdoc.get(cdoc.root(), "cred_id"), "")
                 if is_valid_cred_id(cid + "") {
                     map_set($&st.used_creds, cid + "", 1)
+                }
+            }
+        }
+    }
+    hxfer_path := st.data_dir + "/keys/transfers.jsonl"
+    if !file_exists(hxfer_path + "") {
+        d := ""
+        write_atomic_quiet(hxfer_path, &d)
+    } else {
+        xraw := read_file_or_empty(hxfer_path)
+        xlines := strings.split(&xraw, "\n")
+        for i in 0:xlines.len {
+            ln := strings.trim_space(&xlines[i])
+            if ln.len == 0 { -> }
+            xdoc := json.parse(&ln)
+            if xdoc.ok() && xdoc.is_dict(xdoc.root()) && xdoc.has(xdoc.root(), "transfer_key") {
+                xk := json_str_or(&xdoc, xdoc.get(xdoc.root(), "transfer_key"), "")
+                if xk.len > 0 {
+                    map_set($&st.used_transfers, xk + "", 1)
                 }
             }
         }

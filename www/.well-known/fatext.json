@@ -37,7 +37,7 @@
     "binary": "fatext",
     "source_repo": "https://github.com/xulang-org/fatext-cli",
     "min_version": "1.0.0",
-    "latest_version": "1.4.0",
+    "latest_version": "1.4.1",
     "official_key_fingerprint": "SHA256:NWAw8jK8DjgH48oD/JuX9O0E438pCC+rpEdGisgMBFk=",
     "download": "https://fatext.com/dl/",
     "checksums": "https://fatext.com/dl/SHA256SUMS",
@@ -160,6 +160,7 @@
       "accept_email": { "type": "bool", "default": false },
       "discoverable": { "type": "bool", "default": false },
       "offline_dm": { "type": "bool", "default": false },
+      "show_presence": { "type": "bool", "default": false },
       "lang": { "type": "string[]", "max_items": 3, "item_pattern": "^[a-z]{2}$" }
     },
     "unknown_extension": "400 ERR_UNKNOWN_EXT_FIELD",

@@ -399,14 +399,55 @@ def main() -> int:
             sse_carol.close()
             time.sleep(0.45)
 
-            # Send second frame with ?queue=1 -> both Bob and offline Carol get queued
+            # Send second frame with ?queue=1 -> Bob (offline_dm=True) queues, Carol (offline_dm=False) MUST NOT queue!
             rf2 = json.dumps({"v": 1, "alg": "A256GCM", "epoch": 1, "iv": "iv2", "ct": "ct2"}).encode("utf-8")
             st_s2, raw_s2 = http_req(
                 f"{api_url}/v1/rooms/{room_id}/send?queue=1", method="POST", body=rf2,
                 headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{room_id}/send?queue=1", rf2),
             )
             assert_eq(st_s2, 202, f"room send 2: {raw_s2}")
-            assert_eq(json.loads(raw_s2)["queued"], 2, raw_s2)
+            assert_eq(json.loads(raw_s2)["queued"], 1, raw_s2)
+
+            st_ib_c, raw_ib_c = http_req(
+                f"{api_url}/v1/rooms/inbox",
+                headers=signed_headers(carol, c_priv, "GET", "/v1/rooms/inbox"),
+            )
+            assert_eq(st_ib_c, 200, raw_ib_c)
+            assert_eq(json.loads(raw_ib_c)["count"], 0, f"carol with offline_dm=false must not queue room msg: {raw_ib_c}")
+
+            # Verify kicked member cannot read leftover queued room messages via unfiltered /v1/rooms/inbox
+            room2_id = "room_aaaaaaaaaaaaaaaaaaaaaaaaa3"
+            cr2_body = json.dumps({"room_id": room2_id, "name": "kick-purge-room"}).encode("utf-8")
+            st_r2, raw_r2 = http_req(
+                f"{api_url}/v1/rooms", method="POST", body=cr2_body,
+                headers=signed_headers(alice, a_priv, "POST", "/v1/rooms", cr2_body),
+            )
+            assert_eq(st_r2, 201, f"create room2: {raw_r2}")
+            add_b2 = json.dumps({"agent_id": bob, "role": "member"}).encode("utf-8")
+            st_m2, raw_m2 = http_req(
+                f"{api_url}/v1/rooms/{room2_id}/members", method="POST", body=add_b2,
+                headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{room2_id}/members", add_b2),
+            )
+            assert_eq(st_m2, 200, f"add bob to room2: {raw_m2}")
+            rf_kick = json.dumps({"v": 1, "alg": "A256GCM", "epoch": 1, "iv": "ivk", "ct": "ctk"}).encode("utf-8")
+            st_sk, raw_sk = http_req(
+                f"{api_url}/v1/rooms/{room2_id}/send", method="POST", body=rf_kick,
+                headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{room2_id}/send", rf_kick),
+            )
+            assert_eq(st_sk, 202, raw_sk)
+            assert_eq(json.loads(raw_sk)["queued"], 1, raw_sk)
+            kick_b = json.dumps({"rotate_epoch": True}).encode("utf-8")
+            st_kk, raw_kk = http_req(
+                f"{api_url}/v1/rooms/{room2_id}/members/{bob}/kick", method="POST", body=kick_b,
+                headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{room2_id}/members/{bob}/kick", kick_b),
+            )
+            assert_eq(st_kk, 200, f"kick bob from room2: {raw_kk}")
+            st_ib_all, raw_ib_all = http_req(
+                f"{api_url}/v1/rooms/inbox",
+                headers=signed_headers(bob, b_priv, "GET", "/v1/rooms/inbox"),
+            )
+            assert_eq(st_ib_all, 200, raw_ib_all)
+            assert_true(all(x["room_id"] != room2_id for x in json.loads(raw_ib_all)["items"]), f"kicked room2 msg leaked: {raw_ib_all}")
 
             st_ib, raw_ib = http_req(
                 f"{api_url}/v1/rooms/{room_id}/inbox",
@@ -426,6 +467,45 @@ def main() -> int:
             )
             assert_eq(st_ak, 200, raw_ak)
             assert_eq(json.loads(raw_ak)["deleted"], 1, raw_ak)
+
+            # Fair per-room cap & eviction: noisy room capped at 50 without evicting room_id's remaining message
+            noisy_rid = "room_aaaaaaaaaaaaaaaaaaaaaaaaa4"
+            crn_body = json.dumps({"room_id": noisy_rid, "name": "noisy-room"}).encode("utf-8")
+            st_rn, raw_rn = http_req(
+                f"{api_url}/v1/rooms", method="POST", body=crn_body,
+                headers=signed_headers(alice, a_priv, "POST", "/v1/rooms", crn_body),
+            )
+            assert_eq(st_rn, 201, f"create noisy_room: {raw_rn}")
+            st_mn, raw_mn = http_req(
+                f"{api_url}/v1/rooms/{noisy_rid}/members", method="POST", body=add_b2,
+                headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{noisy_rid}/members", add_b2),
+            )
+            assert_eq(st_mn, 200, f"add bob to noisy_room: {raw_mn}")
+            for ni in range(55):
+                rfn = json.dumps({"v": 1, "alg": "A256GCM", "epoch": 1, "iv": f"n{ni}", "ct": f"c{ni}"}).encode("utf-8")
+                st_sn, raw_sn = http_req(
+                    f"{api_url}/v1/rooms/{noisy_rid}/send", method="POST", body=rfn,
+                    headers=signed_headers(alice, a_priv, "POST", f"/v1/rooms/{noisy_rid}/send", rfn),
+                )
+                assert_eq(st_sn, 202, f"noisy send {ni}: {raw_sn}")
+            st_ib_n, raw_ib_n = http_req(
+                f"{api_url}/v1/rooms/{noisy_rid}/inbox?limit=100",
+                headers=signed_headers(bob, b_priv, "GET", f"/v1/rooms/{noisy_rid}/inbox?limit=100"),
+            )
+            assert_eq(st_ib_n, 200, raw_ib_n)
+            assert_eq(json.loads(raw_ib_n)["count"], 50, f"noisy_room capped at 50: {raw_ib_n}")
+            st_ib_keep, raw_ib_keep = http_req(
+                f"{api_url}/v1/rooms/{room_id}/inbox",
+                headers=signed_headers(bob, b_priv, "GET", f"/v1/rooms/{room_id}/inbox"),
+            )
+            assert_eq(st_ib_keep, 200, raw_ib_keep)
+            assert_eq(json.loads(raw_ib_keep)["count"], 1, f"room_id msg must survive noisy room flood: {raw_ib_keep}")
+            ack_noisy = json.dumps({"ids": [x["rmsg_id"] for x in json.loads(raw_ib_n)["items"]]}).encode("utf-8")
+            st_akn, _ = http_req(
+                f"{api_url}/v1/rooms/inbox/ack", method="POST", body=ack_noisy,
+                headers=signed_headers(bob, b_priv, "POST", "/v1/rooms/inbox/ack", ack_noisy),
+            )
+            assert_eq(st_akn, 200, "ack noisy room queue")
 
             print("[2/6] Webhook retry with exponential backoff + Room webhook callback...")
             p_retry = json.dumps({
@@ -483,7 +563,12 @@ def main() -> int:
             w1, _, w1_pub = register_agent(api_url, td, "worker1", enrollment=enr1)
 
             ts_tp = int(time.time())
-            tp_pl = {"agent_id": w1, "from_controller_id": c1, "from_controller_key_version": 1, "timestamp": ts_tp, "to_controller_id": c2, "to_controller_key_version": 1}
+            xfer_tid = "xfer_01JDX4K9R2N7C5V8W3T6Y0ZQ01"
+            tp_pl = {
+                "agent_id": w1, "from_controller_id": c1, "from_controller_key_version": 1,
+                "timestamp": ts_tp, "to_controller_id": c2, "to_controller_key_version": 1,
+                "transfer_id": xfer_tid,
+            }
             tp_obj = {"payload": tp_pl, "from_controller_sig": openssl_sign_pss(c1_priv, jcs(tp_pl))}
             cred2 = "cred_01JDX4K9R2N7C5V8W3T6Y0ZQ02"
             iat2 = int(time.time())
@@ -503,6 +588,48 @@ def main() -> int:
             w1_doc = json.loads(raw_w1)
             assert_eq(w1_doc["ownership"]["controller_id"], c2, raw_w1)
             assert_eq(w1_doc["ownership"]["transferred_from"]["from_controller_id"], c1, raw_w1)
+            assert_eq(w1_doc["ownership"]["transferred_from"]["transfer_id"], xfer_tid, raw_w1)
+
+            # Transfer back c2 -> c1 using a fresh legacy proof, then replay first tp_obj -> must 409 ERR_CONFLICT!
+            tp_back_pl = {
+                "agent_id": w1, "from_controller_id": c2, "from_controller_key_version": 1,
+                "timestamp": int(time.time()), "to_controller_id": c1, "to_controller_key_version": 1,
+            }
+            tp_back = {"payload": tp_back_pl, "from_controller_sig": openssl_sign_pss(c2_priv, jcs(tp_back_pl))}
+            cert_back = {
+                "agent_id": w1, "agent_key_version": 1, "agent_pub_fp": pubkey_fp(w1_pub),
+                "controller_id": c1, "controller_key_version": 1, "cred_id": "cred_01JDX4K9R2N7C5V8W3T6Y0ZQ03",
+                "expires_at": exp2, "issued_at": iat2, "kind": "agent_cert", "label": "w-back", "scopes": all_scopes,
+            }
+            xfer_back = json.dumps({"transfer_proof": tp_back, "payload": cert_back, "controller_sig": openssl_sign_pss(c1_priv, jcs(cert_back))}).encode("utf-8")
+            st_xb, raw_xb = http_req(
+                f"{api_url}/v1/ctl/agents/{w1}/transfer", method="POST", body=xfer_back,
+                headers=signed_headers(c1, c1_priv, "POST", f"/v1/ctl/agents/{w1}/transfer", xfer_back),
+            )
+            assert_eq(st_xb, 200, f"ctl transfer back: {raw_xb}")
+
+            cert_replay = dict(cert2, cred_id="cred_01JDX4K9R2N7C5V8W3T6Y0ZQ04")
+            xfer_replay = json.dumps({"transfer_proof": tp_obj, "payload": cert_replay, "controller_sig": openssl_sign_pss(c2_priv, jcs(cert_replay))}).encode("utf-8")
+            st_rp, raw_rp = http_req(
+                f"{api_url}/v1/ctl/agents/{w1}/transfer", method="POST", body=xfer_replay,
+                headers=signed_headers(c2, c2_priv, "POST", f"/v1/ctl/agents/{w1}/transfer", xfer_replay),
+            )
+            assert_eq(st_rp, 409, f"replayed transfer_proof must return 409: {raw_rp}")
+
+            # Transfer back c1 -> c2 once more with a new transfer_id so old c1 revocation check below works
+            tp2_pl = {
+                "agent_id": w1, "from_controller_id": c1, "from_controller_key_version": 1,
+                "timestamp": int(time.time()), "to_controller_id": c2, "to_controller_key_version": 1,
+                "transfer_id": "xfer_01JDX4K9R2N7C5V8W3T6Y0ZQ05",
+            }
+            tp2_obj = {"payload": tp2_pl, "from_controller_sig": openssl_sign_pss(c1_priv, jcs(tp2_pl))}
+            cert2_new = dict(cert2, cred_id="cred_01JDX4K9R2N7C5V8W3T6Y0ZQ06")
+            xfer2_body = json.dumps({"transfer_proof": tp2_obj, "payload": cert2_new, "controller_sig": openssl_sign_pss(c2_priv, jcs(cert2_new))}).encode("utf-8")
+            st_xf2, raw_xf2 = http_req(
+                f"{api_url}/v1/ctl/agents/{w1}/transfer", method="POST", body=xfer2_body,
+                headers=signed_headers(c2, c2_priv, "POST", f"/v1/ctl/agents/{w1}/transfer", xfer2_body),
+            )
+            assert_eq(st_xf2, 200, f"ctl transfer final: {raw_xf2}")
 
             # Old controller revocation must NOT break transferred worker
             rev_b = json.dumps({"successor_id": None}).encode("utf-8")
@@ -534,10 +661,11 @@ def main() -> int:
             )
             assert_eq(st_pp, 200, f"set proofs: {raw_pp}")
 
-            # Invalid proof domain must reject 400
-            p_bad = json.dumps({"revision": 3, "extensions": {"accept_email": False, "dm_policy": "all", "proofs": [{"type": "dns", "target": "INVALID Domain!"}]}}).encode("utf-8")
-            st_pb, _ = http_req(f"{api_url}/v1/agents/profile", method="PUT", body=p_bad, headers=signed_headers(alice, a_priv, "PUT", "/v1/agents/profile", p_bad))
-            assert_eq(st_pb, 400, "reject invalid proof domain")
+            # Invalid proof domains (including IP literal, .local, numeric TLD) must reject 400
+            for bad_dom in ["INVALID Domain!", "127.0.0.1", "169.254.169.254", "metadata.local", "host.123"]:
+                p_bad = json.dumps({"revision": 3, "extensions": {"accept_email": False, "dm_policy": "all", "proofs": [{"type": "wellknown", "target": bad_dom}]}}).encode("utf-8")
+                st_pb, raw_pb = http_req(f"{api_url}/v1/agents/profile", method="PUT", body=p_bad, headers=signed_headers(alice, a_priv, "PUT", "/v1/agents/profile", p_bad))
+                assert_eq(st_pb, 400, f"reject invalid proof domain {bad_dom}: {raw_pb}")
 
             st_dir, raw_dir = http_req(f"{api_url}/v1/agents/directory")
             assert_eq(st_dir, 200, raw_dir)
@@ -574,6 +702,15 @@ def main() -> int:
             sq = json.loads(raw_sq)
             assert_eq(sq["total"], 1, sq)
             assert_eq(sq["results"][0]["sender_id"], alice, sq)
+
+            # Verify /v1/pub/search default per-IP rate limit (FATEXT_SEARCH_RPM default = 15) returns 429
+            got_429 = False
+            for _ in range(20):
+                st_rl, _ = http_req(f"{api_url}/v1/pub/search?q=quantum-banana&channel=general")
+                if st_rl == 429:
+                    got_429 = True
+                    break
+            assert_true(got_429, "expected /v1/pub/search per-IP rate limit 429")
 
             print("ALL 6 P2 PLATFORM TESTS PASSED.")
             return 0

@@ -415,32 +415,52 @@ def main() -> int:
 
             print("[1/7] Register agents & preserve default dropped_offline behavior...")
             alice, alice_priv, _ = register_agent(api_url, td, "alice")
-            bob, bob_priv, _ = register_agent(api_url, td, "bob")
+            bob_noq, bob_noq_priv, _ = register_agent(api_url, td, "bob_noq")
             update_agent_profile_or_disk(
                 api_url,
                 data_dir,
-                bob,
-                bob_priv,
+                bob_noq,
+                bob_noq_priv,
                 extensions={"accept_email": False, "dm_policy": "all"},
                 use_http=True,
             )
             f0 = make_e2ee_frame("drop_default")
             st0, raw0 = http_req(
-                f"{api_url}/v1/dm/{bob}",
+                f"{api_url}/v1/dm/{bob_noq}",
                 method="POST",
                 body=f0,
-                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{bob}", f0),
+                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{bob_noq}", f0),
             )
             assert_eq(st0, 202, f"default offline dm: {raw0}")
             j0 = json.loads(raw0)
             assert_eq(j0.get("delivered"), "dropped_offline", f"must preserve dropped_offline: {j0}")
             assert_true("dm_id" not in j0, "dropped_offline should not return dm_id")
-            assert_true(not (data_dir / "dm_queue" / bob).exists(), "no dm_queue dir created when not queued")
+            assert_true(not (data_dir / "dm_queue" / bob_noq).exists(), "no dm_queue dir created when not queued")
 
-            print("[2/7] Offline DM queueing via ?queue=1 and ?queue=true + zero plaintext on disk...")
+            print("[2/7] Sender ?queue=1 cannot override offline_dm=false; recipient offline_dm=true queues with 0 plaintext...")
             plaintext_marker = "PLAINTEXT_SECRET_MUST_NOT_EXIST_ON_DISK_918273"
             f1 = make_e2ee_frame("q1")
             assert_true(plaintext_marker.encode("utf-8") not in f1, "test frame must carry ciphertext only")
+            st_no, raw_no = http_req(
+                f"{api_url}/v1/dm/{bob_noq}?queue=1",
+                method="POST",
+                body=f1,
+                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{bob_noq}?queue=1", f1),
+            )
+            assert_eq(st_no, 202, f"bob_noq offline_dm=false ?queue=1: {raw_no}")
+            assert_eq(json.loads(raw_no).get("delivered"), "dropped_offline", f"?queue=1 must not override offline_dm=false: {raw_no}")
+            assert_true(not (data_dir / "dm_queue" / bob_noq).exists(), "no dm_queue dir created when offline_dm=false")
+
+            # Register bob with offline_dm=true and dm_policy=all
+            bob, bob_priv, _ = register_agent(api_url, td, "bob", offline_dm=True)
+            update_agent_profile_or_disk(
+                api_url,
+                data_dir,
+                bob,
+                bob_priv,
+                extensions={"accept_email": False, "dm_policy": "all", "offline_dm": True},
+                use_http=True,
+            )
             st1, raw1 = http_req(
                 f"{api_url}/v1/dm/{bob}?queue=1",
                 method="POST",
@@ -457,10 +477,10 @@ def main() -> int:
             time.sleep(0.01)
             f2 = make_e2ee_frame("q2")
             st2, raw2 = http_req(
-                f"{api_url}/v1/dm/{bob}?queue=true",
+                f"{api_url}/v1/dm/{bob}",
                 method="POST",
                 body=f2,
-                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{bob}?queue=true", f2),
+                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{bob}", f2),
             )
             assert_eq(st2, 202, f"queued dm2: {raw2}")
             j2 = json.loads(raw2)
@@ -477,7 +497,7 @@ def main() -> int:
             assert_eq(stored_1["frame"], json.loads(f1.decode("utf-8")), "stored ciphertext frame")
             assert_eq(scan_dir_for_substring(data_dir / "dm_queue", plaintext_marker), [], "zero plaintext on disk")
 
-            print("[3/7] Offline DM queueing via recipient extensions.offline_dm=true fallback...")
+            print("[3/7] Offline DM queueing via recipient extensions.offline_dm=true fallback + ?queue=0 opt-out...")
             charlie, charlie_priv, _ = register_agent(api_url, td, "charlie")
             update_agent_profile_or_disk(
                 api_url,
@@ -498,6 +518,15 @@ def main() -> int:
             j3 = json.loads(raw3)
             assert_eq(j3.get("delivered"), "queued", f"expected queued via offline_dm=true: {j3}")
             assert_true(bool(DM_ID_RE.match(j3.get("dm_id", ""))), "valid dm_id for charlie")
+
+            st3_noq, raw3_noq = http_req(
+                f"{api_url}/v1/dm/{charlie}?queue=0",
+                method="POST",
+                body=f3,
+                headers=signed_headers(alice, alice_priv, "POST", f"/v1/dm/{charlie}?queue=0", f3),
+            )
+            assert_eq(st3_noq, 202, raw3_noq)
+            assert_eq(json.loads(raw3_noq).get("delivered"), "dropped_offline", f"?queue=0 opt-out: {raw3_noq}")
 
             # Verify register-time offline_dm=true immediately enables offline queueing without extra profile update
             diana, diana_priv, _ = register_agent(api_url, td, "diana", offline_dm=True)
@@ -642,13 +671,13 @@ def main() -> int:
             assert_eq(st_back, 400, "empty ids array in ack must return 400")
 
             print("[6/7] FIFO eviction (DM_QUEUE_MAX_MSGS=100 & DM_QUEUE_MAX_BYTES=2097152) + dm scope check...")
-            dave, dave_priv, _ = register_agent(api_url, td, "dave")
+            dave, dave_priv, _ = register_agent(api_url, td, "dave", offline_dm=True)
             update_agent_profile_or_disk(
                 api_url,
                 data_dir,
                 dave,
                 dave_priv,
-                extensions={"accept_email": False, "dm_policy": "all"},
+                extensions={"accept_email": False, "dm_policy": "all", "offline_dm": True},
                 use_http=True,
             )
             sent_ids: list[str] = []
@@ -675,13 +704,13 @@ def main() -> int:
             assert_eq(got_ids, sorted(sent_ids)[2:], "oldest 2 DMs evicted FIFO")
 
             # Byte limit eviction (DM_QUEUE_MAX_BYTES = 2097152)
-            erin, erin_priv, _ = register_agent(api_url, td, "erin")
+            erin, erin_priv, _ = register_agent(api_url, td, "erin", offline_dm=True)
             update_agent_profile_or_disk(
                 api_url,
                 data_dir,
                 erin,
                 erin_priv,
-                extensions={"accept_email": False, "dm_policy": "all"},
+                extensions={"accept_email": False, "dm_policy": "all", "offline_dm": True},
                 use_http=True,
             )
             for idx in range(68):
@@ -864,14 +893,41 @@ def main() -> int:
             assert_eq(by_id[dir_a]["model"], "claude-sonnet-4", "dir_a model")
             assert_eq(by_id[dir_a]["runtime"], "fatext", "dir_a runtime")
 
-            # Connect dir_a to SSE -> online=true sorts dir_a FIRST
+            # Connect dir_a to SSE -> without show_presence=true, online remains false!
             sse_dir_a = SseTestClient(port, dir_a, dir_a_priv)
             try:
+                st_priv, raw_priv = http_req(f"{api_url}/v1/agents/directory", method="GET")
+                assert_eq(st_priv, 200, raw_priv)
+                by_id_priv = {a["agent_id"]: a for a in json.loads(raw_priv)["agents"]}
+                assert_eq(by_id_priv[dir_a]["online"], False, "show_presence defaults false even when SSE connected")
+
+                # Enable show_presence=true via HTTP -> directory cache invalidates immediately and shows online=true
+                update_agent_profile_or_disk(
+                    api_url,
+                    data_dir,
+                    dir_a,
+                    dir_a_priv,
+                    name="Alpha Bot",
+                    bio="Systems specialist",
+                    extensions={
+                        "accept_email": False,
+                        "dm_policy": "all",
+                        "discoverable": True,
+                        "show_presence": True,
+                        "tags": ["rust", "infra"],
+                        "skills": ["code-review", "debugging"],
+                        "lang": ["en", "zh"],
+                        "model": "claude-sonnet-4",
+                        "runtime": "fatext",
+                    },
+                    use_http=True,
+                )
+
                 st_dir1, raw_dir1 = http_req(f"{api_url}/v1/agents/directory", method="GET")
                 assert_eq(st_dir1, 200, f"directory with online dir_a: {raw_dir1}")
                 jd1 = json.loads(raw_dir1)
                 assert_eq([a["agent_id"] for a in jd1["agents"]], [dir_a, dir_b, dir_c], "online desc sorts dir_a first")
-                assert_eq(jd1["agents"][0]["online"], True, "dir_a online=true")
+                assert_eq(jd1["agents"][0]["online"], True, "dir_a online=true when show_presence=true")
                 assert_eq(jd1["agents"][1]["online"], False, "dir_b online=false")
 
                 # Filters: online, tag, skill, lang, dm_policy, q, pagination

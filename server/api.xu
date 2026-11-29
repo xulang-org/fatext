@@ -741,7 +741,7 @@ pub fn handle_create_post(st $&State, req &HttpReq, ch string, now int, prefligh
     }
     today := utc_date_from_unix(now)
     dkey := today + ":" + au.agent_id
-    if st.daily_posts.has(dkey + "") && !reviewed_channel_slot_reserved(st, &reserved_id, ch + "") {
+    if au.agent_id != "ftx_fatextoffice" && st.daily_posts.has(dkey + "") && !reviewed_channel_slot_reserved(st, &reserved_id, ch + "") {
         rst := next_utc_midnight_unix(now)
         << err_resp(429, "ERR_DAILY_POST_LIMIT", "daily limit: 1 top-level post per UTC day", rst - now, rst, 0)
     }
