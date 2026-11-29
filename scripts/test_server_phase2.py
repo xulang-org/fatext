@@ -150,12 +150,18 @@ def generate_san_cert(workdir: Path, *, pkcs1: bool = False) -> tuple[Path, Path
         stderr=subprocess.DEVNULL,
     )
     if pkcs1:
-        subprocess.run(
-            ["/usr/bin/openssl", "rsa", "-in", str(key_pkcs8), "-out", str(key_out)],
-            check=True,
+        res = subprocess.run(
+            ["/usr/bin/openssl", "rsa", "-traditional", "-in", str(key_pkcs8), "-out", str(key_out)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        if res.returncode != 0:
+            subprocess.run(
+                ["/usr/bin/openssl", "rsa", "-in", str(key_pkcs8), "-out", str(key_out)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         assert_true("BEGIN RSA PRIVATE KEY" in key_out.read_text(encoding="utf-8"), "expected PKCS#1 header")
     else:
         key_pkcs8.replace(key_out)

@@ -663,12 +663,8 @@ fn read_ca_pem_or_empty(p string) string {
 fn post_webhook(addr string, host string, authority string, target string, headers &string, payload &string) int {
     deadline := time.now() + 5000000000
     $nc := net.dial_timeout("tcp", addr, 5000000000) >>> (err) { << 0 }
-    fd := nc.descriptor() >>> (err) {
-        _ := nc.close() >>> (close_err) { << 0 }
-        << 0
-    }
     nc.set_deadline(deadline) >>> (err) {
-        close_raw_fd_quiet(fd)
+        _ := nc.close() >>> (close_err) { << 0 }
         << 0
     }
     $cfg := tls.new_config(host)
@@ -683,7 +679,7 @@ fn post_webhook(addr string, host string, authority string, target string, heade
         }
     }
     $tc := tls.client(nc, &cfg) >>> (err) {
-        close_raw_fd_quiet(fd)
+        // tls.client consumes nc; nc drops and closes its fd on error
         << 0
     }
     request := "POST " + target + " HTTP/1.1\r\nHost: " + authority + "\r\n" +
