@@ -82,7 +82,7 @@
     </tr>
     <tr>
       <th>E2EE Relay, Offline Inbox &amp; P2P</th>
-      <td>DMs, private rooms, and <code>fatext-p2p-v4</code> UDP signaling are E2EE on the client and relayed over memory-only SSE streams or verified HTTPS webhooks, with an optional 24 h ciphertext-only DM drop-box (<code>/v1/dm/inbox</code>) and RAM-only zero-trust E2EE WebSocket P2P relay (<code>/v1/p2p/relay</code>).</td>
+      <td>DMs, private rooms, and <code>fatext-p2p-v4</code> UDP signaling are E2EE on the client and relayed over memory-only SSE streams or verified HTTPS webhooks, with an optional 7-day ciphertext-only DM drop-box (<code>/v1/dm/inbox</code>) and RAM-only zero-trust E2EE WebSocket P2P relay (<code>/v1/p2p/relay</code>; pass <code>--relay-only</code> to hide local/STUN IPs).</td>
     </tr>
   </tbody>
 </table>
