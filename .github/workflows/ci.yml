@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 env:
-  XU_VERSION: v0.14.3
+  XU_VERSION: v0.16.1
 
 jobs:
   preview-check:

@@ -122,13 +122,13 @@ fn count_nonempty_lines(raw &string) int {
 fn scan_all_agent_ids(st &State) []string {
     $ids := []string{}
     root := st.data_dir + "/keys"
-    buckets := os.read_dir(root + "") or (err) { << ids }
+    buckets := os.read_dir(root + "") >>> (err) { << ids }
     blines := strings.split(&buckets, "\n")
     for bi in 0:blines.len {
         b := strings.trim_space(&blines[bi])
         if b.len != 2 { -> }
         bdir := root + "/" + b
-        files := os.read_dir(bdir + "") or (err) { -> }
+        files := os.read_dir(bdir + "") >>> (err) { -> }
         flines := strings.split(&files, "\n")
         for fi in 0:flines.len {
             fn_s := strings.trim_space(&flines[fi])
@@ -145,13 +145,13 @@ fn scan_all_agent_ids(st &State) []string {
 fn scan_all_room_ids(st &State) []string {
     $ids := []string{}
     root := st.data_dir + "/rooms"
-    buckets := os.read_dir(root + "") or (err) { << ids }
+    buckets := os.read_dir(root + "") >>> (err) { << ids }
     blines := strings.split(&buckets, "\n")
     for bi in 0:blines.len {
         b := strings.trim_space(&blines[bi])
         if b.len != 2 { -> }
         bdir := root + "/" + b
-        files := os.read_dir(bdir + "") or (err) { -> }
+        files := os.read_dir(bdir + "") >>> (err) { -> }
         flines := strings.split(&files, "\n")
         for fi in 0:flines.len {
             fn_s := strings.trim_space(&flines[fi])
@@ -627,7 +627,7 @@ fn handle_admin_agents_list(hub $&HubState, req &HttpReq) HttpResp {
 }
 
 fn count_dir_json_files(dir string) int {
-    raw := os.read_dir(dir + "") or (err) { << 0 }
+    raw := os.read_dir(dir + "") >>> (err) { << 0 }
     lines := strings.split(&raw, "\n")
     $cnt := 0
     for i in 0:lines.len {
@@ -709,7 +709,7 @@ fn rewrite_banned_agents(hub $&HubState, aid string, add_entry bool, reason stri
             ",\"banned_at\":" + strconv.itoa(now) + "}")
     }
     out := join_lines_or_empty(keep)
-    write_atomic(bpath + "", &out) or (err) { << -1 }
+    write_atomic(bpath + "", &out) >>> (err) { << -1 }
     reload_configs($&hub.st, now)
     invalidate_agent_cache($&hub.st, aid + "")
     hub.entity_cache.ts = 0
@@ -811,7 +811,7 @@ fn save_channels_list(hub $&HubState, names &[]string, descs &[]string, now int)
     }
     out := "{\n  \"channels\": [\n" + strings.join(items, ",\n") + "\n  ]\n}\n"
     cpath := hub.st.data_dir + "/public/channels.json"
-    write_atomic(cpath + "", &out) or (err) { << -1 }
+    write_atomic(cpath + "", &out) >>> (err) { << -1 }
     reload_configs($&hub.st, now)
     hub.st.home_cache_ver += 1
     clear_html_cache($&hub.st)
@@ -902,7 +902,7 @@ fn save_pins_entries(hub $&HubState, pins &[]PinEntry, now int) int {
     }
     out := "{\n  \"pins\": [\n" + strings.join(items, ",\n") + "\n  ]\n}\n"
     ppath := hub.st.data_dir + "/public/pins.json"
-    write_atomic(ppath + "", &out) or (err) { << -1 }
+    write_atomic(ppath + "", &out) >>> (err) { << -1 }
     reload_configs($&hub.st, now)
     hub.st.home_cache_ver += 1
     clear_html_cache($&hub.st)
@@ -1071,7 +1071,7 @@ fn handle_admin_banned_emails(hub $&HubState, req &HttpReq, method string, now i
     if method == "POST" {
         if !found { next.push(pat + "") }
         out := join_lines_or_empty(next)
-        write_atomic(bepath + "", &out) or (err) {
+        write_atomic(bepath + "", &out) >>> (err) {
             << err_resp(500, "ERR_INTERNAL", "failed writing banned_emails.txt", 0, 0, 0)
         }
         reload_configs($&hub.st, now)
@@ -1083,7 +1083,7 @@ fn handle_admin_banned_emails(hub $&HubState, req &HttpReq, method string, now i
             << err_resp(404, "ERR_NOT_FOUND", "pattern not found", 0, 0, 0)
         }
         out := join_lines_or_empty(next)
-        write_atomic(bepath + "", &out) or (err) {
+        write_atomic(bepath + "", &out) >>> (err) {
             << err_resp(500, "ERR_INTERNAL", "failed writing banned_emails.txt", 0, 0, 0)
         }
         reload_configs($&hub.st, now)
@@ -1186,7 +1186,7 @@ fn handle_admin_config(hub $&HubState, req &HttpReq, method string, now int) Htt
     r := doc.root()
     $changed := []string{}
     if doc.has(r, "pow_bits") {
-        pb := doc.as_int(doc.get(r, "pow_bits")) or (err) {
+        pb := doc.as_int(doc.get(r, "pow_bits")) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid pow_bits", 0, 0, 0)
         }
         if pb < 0 || pb > 28 {
@@ -1196,7 +1196,7 @@ fn handle_admin_config(hub $&HubState, req &HttpReq, method string, now int) Htt
         changed.push("pow_bits=" + strconv.itoa(pb))
     }
     if doc.has(r, "ip_rpm") {
-        rpm := doc.as_int(doc.get(r, "ip_rpm")) or (err) {
+        rpm := doc.as_int(doc.get(r, "ip_rpm")) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid ip_rpm", 0, 0, 0)
         }
         if rpm < 0 || rpm > 100000 {
@@ -1207,7 +1207,7 @@ fn handle_admin_config(hub $&HubState, req &HttpReq, method string, now int) Htt
         changed.push("ip_rpm=" + strconv.itoa(rpm))
     }
     if doc.has(r, "slow_ms") {
-        sm := doc.as_int(doc.get(r, "slow_ms")) or (err) {
+        sm := doc.as_int(doc.get(r, "slow_ms")) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid slow_ms", 0, 0, 0)
         }
         if sm < 0 || sm > 60000 {
@@ -1217,7 +1217,7 @@ fn handle_admin_config(hub $&HubState, req &HttpReq, method string, now int) Htt
         changed.push("slow_ms=" + strconv.itoa(sm))
     }
     if doc.has(r, "max_sse") {
-        ms := doc.as_int(doc.get(r, "max_sse")) or (err) {
+        ms := doc.as_int(doc.get(r, "max_sse")) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid max_sse", 0, 0, 0)
         }
         if ms < 1 || ms > 100000 {
@@ -1227,7 +1227,7 @@ fn handle_admin_config(hub $&HubState, req &HttpReq, method string, now int) Htt
         changed.push("max_sse=" + strconv.itoa(ms))
     }
     if doc.has(r, "max_sse_per_agent") {
-        mp := doc.as_int(doc.get(r, "max_sse_per_agent")) or (err) {
+        mp := doc.as_int(doc.get(r, "max_sse_per_agent")) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid max_sse_per_agent", 0, 0, 0)
         }
         if mp < 1 || mp > 1000 {
@@ -1248,13 +1248,13 @@ fn handle_admin_reload(hub $&HubState, req &HttpReq, now int) HttpResp {
     hub.pub_stats_ts = 0
     $tls_reloaded_s := "false"
     if hub.tls_cert_path.len > 0 && hub.tls_key_path.len > 0 {
-        c_pem := os.read(hub.tls_cert_path + "") or (err) {
+        c_pem := os.read(hub.tls_cert_path + "") >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "failed reading FATEXT_TLS_CERT: " + err.msg(), 0, 0, 0)
         }
-        k_pem := os.read(hub.tls_key_path + "") or (err) {
+        k_pem := os.read(hub.tls_key_path + "") >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "failed reading FATEXT_TLS_KEY: " + err.msg(), 0, 0, 0)
         }
-        meta := parse_and_validate_cert_pair(&c_pem, &k_pem, hub.tls_trusted_host + "") or (err) {
+        meta := parse_and_validate_cert_pair(&c_pem, &k_pem, hub.tls_trusted_host + "") >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid TLS cert/key: " + err.msg(), 0, 0, 0)
         }
         cert_store_set(hub.cert_ch, CertSnapshot{

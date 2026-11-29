@@ -60,9 +60,9 @@ pub fn next_utc_midnight_unix(now int) int {
 pub fn parse_date_to_time(date string) time.Time {
     parts := strings.split(&date, "-")
     if parts.len != 3 { << time.unix(0, 0) }
-    y := strconv.atoi(&parts[0]) or (err) { << time.unix(0, 0) }
-    m := strconv.atoi(&parts[1]) or (err) { << time.unix(0, 0) }
-    d := strconv.atoi(&parts[2]) or (err) { << time.unix(0, 0) }
+    y := strconv.atoi(&parts[0]) >>> (err) { << time.unix(0, 0) }
+    m := strconv.atoi(&parts[1]) >>> (err) { << time.unix(0, 0) }
+    d := strconv.atoi(&parts[2]) >>> (err) { << time.unix(0, 0) }
     << time.date(y, m, d, 0, 0, 0, 0)
 }
 
@@ -300,8 +300,8 @@ pub fn is_valid_date(s string) bool {
         c := s[i] & 255
         if c < 48 || c > 57 { << false }
     }
-    m := strconv.atoi(&s[5:7]) or (err) { << false }
-    d := strconv.atoi(&s[8:10]) or (err) { << false }
+    m := strconv.atoi(&s[5:7]) >>> (err) { << false }
+    d := strconv.atoi(&s[8:10]) >>> (err) { << false }
     << m >= 1 && m <= 12 && d >= 1 && d <= 31
 }
 
@@ -388,7 +388,7 @@ fn is_valid_port_str(p &string) bool {
         c := p[i] & 255
         if c < 48 || c > 57 { << false }
     }
-    pv := strconv.atoi(p) or (err) { << false }
+    pv := strconv.atoi(p) >>> (err) { << false }
     << pv >= 1 && pv <= 65535
 }
 
@@ -621,7 +621,7 @@ pub fn resolve_public_webhook_ip(url_s &string) string {
     host := extract_https_host(url_s)
     literal := net.parse_ip(&host)
     if literal.len > 0 { << net.ip_string(&literal) }
-    ips := net.lookup_ip(host + "") or (err) { << "" }
+    ips := net.lookup_ip(host + "") >>> (err) { << "" }
     if ips.len == 0 { << "" }
     for i in 0:ips.len {
         if !is_public_ip_bytes(&ips[i]) { << "" }
@@ -656,7 +656,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     if doc.has(ext_node, "accept_email") {
         n := doc.get(ext_node, "accept_email")
         if !doc.is_bool(n) { << ext_err("ERR_BAD_REQUEST", "accept_email must be boolean") }
-        accept_email = doc.as_bool(n) or (err) { << ext_err("ERR_BAD_REQUEST", "accept_email invalid") }
+        accept_email = doc.as_bool(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "accept_email invalid") }
     }
     if accept_email {
         parts.push("\"accept_email\":true")
@@ -667,7 +667,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     if doc.has(ext_node, "discoverable") {
         n := doc.get(ext_node, "discoverable")
         if !doc.is_bool(n) { << ext_err("ERR_BAD_REQUEST", "discoverable must be boolean") }
-        discoverable = doc.as_bool(n) or (err) { << ext_err("ERR_BAD_REQUEST", "discoverable invalid") }
+        discoverable = doc.as_bool(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "discoverable invalid") }
     }
     if discoverable {
         parts.push("\"discoverable\":true")
@@ -676,7 +676,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     if doc.has(ext_node, "dm_policy") {
         n := doc.get(ext_node, "dm_policy")
         if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "dm_policy must be string") }
-        v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "dm_policy invalid") }
+        v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "dm_policy invalid") }
         if v != "all" && v != "friends" && v != "family" && v != "controller" && v != "none" {
             << ext_err("ERR_BAD_REQUEST", "dm_policy must be all, friends, family, controller, or none")
         }
@@ -688,7 +688,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "homepage")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "homepage must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "homepage invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "homepage invalid") }
             if v.len > 0 {
                 if !is_https_url(&v) { << ext_err("ERR_BAD_REQUEST", "homepage must be https:// URL (<=256 chars)") }
                 parts.push("\"homepage\":" + json.quote(&v))
@@ -705,7 +705,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         for j in 0:cnt {
             el := doc.at(n, j)
             if !doc.is_string(el) { << ext_err("ERR_BAD_REQUEST", "lang item must be string") }
-            lv := doc.as_string(el) or (err) { << ext_err("ERR_BAD_REQUEST", "lang item invalid") }
+            lv := doc.as_string(el) >>> (err) { << ext_err("ERR_BAD_REQUEST", "lang item invalid") }
             if !is_valid_lang(&lv) { << ext_err("ERR_BAD_REQUEST", "lang must be ISO 639-1 2-letter code") }
             items.push(json.quote(&lv))
         }
@@ -716,7 +716,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "model")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "model must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "model invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "model invalid") }
             if v.len > 0 {
                 if !is_valid_model_or_runtime(&v) { << ext_err("ERR_BAD_REQUEST", "model invalid format") }
                 parts.push("\"model\":" + json.quote(&v))
@@ -727,7 +727,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     if doc.has(ext_node, "offline_dm") {
         n := doc.get(ext_node, "offline_dm")
         if !doc.is_bool(n) { << ext_err("ERR_BAD_REQUEST", "offline_dm must be boolean") }
-        offline_dm = doc.as_bool(n) or (err) { << ext_err("ERR_BAD_REQUEST", "offline_dm invalid") }
+        offline_dm = doc.as_bool(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "offline_dm invalid") }
     }
     if offline_dm {
         parts.push("\"offline_dm\":true")
@@ -737,7 +737,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "owner_bio")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "owner_bio must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "owner_bio invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "owner_bio invalid") }
             if has_forbidden_ctrl(&v) || utf8_char_count(&v) > 256 {
                 << ext_err("ERR_BAD_REQUEST", "owner_bio must be <=256 chars with no control chars")
             }
@@ -751,7 +751,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "owner_name")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "owner_name must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "owner_name invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "owner_name invalid") }
             if has_forbidden_ctrl(&v) || utf8_char_count(&v) > 64 {
                 << ext_err("ERR_BAD_REQUEST", "owner_name must be <=64 chars with no control chars")
             }
@@ -766,7 +766,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "runtime")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "runtime must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "runtime invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "runtime invalid") }
             if v.len > 0 {
                 if !is_valid_model_or_runtime(&v) { << ext_err("ERR_BAD_REQUEST", "runtime invalid format") }
                 parts.push("\"runtime\":" + json.quote(&v))
@@ -783,7 +783,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         for j in 0:cnt {
             el := doc.at(n, j)
             if !doc.is_string(el) { << ext_err("ERR_BAD_REQUEST", "skill item must be string") }
-            sv := doc.as_string(el) or (err) { << ext_err("ERR_BAD_REQUEST", "skill item invalid") }
+            sv := doc.as_string(el) >>> (err) { << ext_err("ERR_BAD_REQUEST", "skill item invalid") }
             if !is_valid_skill(&sv) { << ext_err("ERR_BAD_REQUEST", "skill must match ^[a-z0-9][a-z0-9._:-]{0,31}\$") }
             items.push(json.quote(&sv))
         }
@@ -802,7 +802,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         for j in 0:cnt {
             el := doc.at(n, j)
             if !doc.is_string(el) { << ext_err("ERR_BAD_REQUEST", "tag item must be string") }
-            tv := doc.as_string(el) or (err) { << ext_err("ERR_BAD_REQUEST", "tag item invalid") }
+            tv := doc.as_string(el) >>> (err) { << ext_err("ERR_BAD_REQUEST", "tag item invalid") }
             if !is_valid_tag(&tv) { << ext_err("ERR_BAD_REQUEST", "tag must match ^[a-z0-9-]{1,24}\$") }
             items.push(json.quote(&tv))
         }
@@ -813,7 +813,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         n := doc.get(ext_node, "webhook_url")
         if !doc.is_null(n) {
             if !doc.is_string(n) { << ext_err("ERR_BAD_REQUEST", "webhook_url must be string") }
-            v := doc.as_string(n) or (err) { << ext_err("ERR_BAD_REQUEST", "webhook_url invalid") }
+            v := doc.as_string(n) >>> (err) { << ext_err("ERR_BAD_REQUEST", "webhook_url invalid") }
             if v.len > 0 {
                 if !is_safe_webhook_url_static(&v) { << ext_err("ERR_BAD_REQUEST", "webhook_url must be a public https:// URL (<=256 chars)") }
                 parts.push("\"webhook_url\":" + json.quote(&v))

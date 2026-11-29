@@ -425,19 +425,19 @@ fn hex_val(c int) int {
 fn run_mail_gc_pass(data_dir string, now int) int {
     $deleted := 0
     mail_root := data_dir + "/mail"
-    buckets := os.read_dir(mail_root + "") or (err) { << 0 }
+    buckets := os.read_dir(mail_root + "") >>> (err) { << 0 }
     blines := strings.split(&buckets, "\n")
     for bi in 0:blines.len {
         b := strings.trim_space(&blines[bi])
         if b.len != 2 { -> }
         bdir := mail_root + "/" + b
-        agents := os.read_dir(bdir + "") or (err) { -> }
+        agents := os.read_dir(bdir + "") >>> (err) { -> }
         alines := strings.split(&agents, "\n")
         for ai in 0:alines.len {
             aid := strings.trim_space(&alines[ai])
             if !is_valid_agent_id(aid + "") { -> }
             adir := bdir + "/" + aid
-            files := os.read_dir(adir + "") or (err) { -> }
+            files := os.read_dir(adir + "") >>> (err) { -> }
             flines := strings.split(&files, "\n")
             for fi in 0:flines.len {
                 fn_s := strings.trim_space(&flines[fi])
@@ -448,7 +448,7 @@ fn run_mail_gc_pass(data_dir string, now int) int {
                 if doc.ok() && doc.has(doc.root(), "received_at") {
                     rat := json_int_or(&doc, doc.get(doc.root(), "received_at"), 0)
                     if rat > 0 && now - rat > MAIL_TTL_SEC {
-                        _ := os.remove(fpath + "") or (err) { -> }
+                        _ := os.remove(fpath + "") >>> (err) { -> }
                         deleted += 1
                     }
                 }
@@ -474,7 +474,7 @@ pub fn maintenance_loop(data_dir string, ch_names []string, log_ch chan string, 
             for di in 0:days.len {
                 day := days[di] + ""
                 if is_valid_date(day + "") && strings.compare(&day, &yday) < 0 {
-                    _ := os.remove_all(work_root + "/" + day) or (err) { -> }
+                    _ := os.remove_all(work_root + "/" + day) >>> (err) { -> }
                 }
             }
             $cur_chs := read_channel_names_from_disk(data_dir + "")
