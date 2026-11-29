@@ -12,6 +12,7 @@ struct DirectoryEntry {
     tags []string
     skills []string
     lang []string
+    proofs_json string
     model string
     runtime string
     dm_policy string
@@ -117,6 +118,7 @@ fn dir_format_entry(e &DirectoryEntry) string {
         ",\"tags\":" + dir_encode_str_list(&e.tags) +
         ",\"skills\":" + dir_encode_str_list(&e.skills) +
         ",\"lang\":" + dir_encode_str_list(&e.lang) +
+        ",\"proofs\":" + e.proofs_json +
         ",\"model\":" + json.quote(&e.model) +
         ",\"runtime\":" + json.quote(&e.runtime) +
         ",\"dm_policy\":" + json.quote(&e.dm_policy) +
@@ -206,6 +208,10 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
             tags := dir_extract_str_list(&doc, en, "tags")
             skills := dir_extract_str_list(&doc, en, "skills")
             lang := dir_extract_str_list(&doc, en, "lang")
+            $proofs_json := "[]"
+            if doc.has(en, "proofs") && doc.is_list(doc.get(en, "proofs")) {
+                proofs_json = json_encode_or(&doc, doc.get(en, "proofs"), "[]")
+            }
             model := json_str_or(&doc, doc.get(en, "model"), "")
             runtime := json_str_or(&doc, doc.get(en, "runtime"), "")
             dm_policy := json_str_or(&doc, doc.get(en, "dm_policy"), "friends")
@@ -218,6 +224,7 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
                 tags: tags,
                 skills: skills,
                 lang: lang,
+                proofs_json: proofs_json,
                 model: model,
                 runtime: runtime,
                 dm_policy: dm_policy,

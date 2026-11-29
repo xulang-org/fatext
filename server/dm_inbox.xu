@@ -218,10 +218,15 @@ pub fn handle_dm_inbox_ack(hub $&HubState, req &HttpReq, now int) HttpResp {
         << err_resp(400, "ERR_BAD_REQUEST", "invalid JSON body", 0, 0, 0)
     }
     r := doc.root()
+    $ids_key := "ids"
     if !doc.has(r, "ids") {
-        << err_resp(400, "ERR_BAD_REQUEST", "missing ids", 0, 0, 0)
+        if doc.has(r, "dm_ids") {
+            ids_key = "dm_ids"
+        } else {
+            << err_resp(400, "ERR_BAD_REQUEST", "missing ids", 0, 0, 0)
+        }
     }
-    ids_node := doc.get(r, "ids")
+    ids_node := doc.get(r, ids_key + "")
     if !doc.is_list(ids_node) {
         << err_resp(400, "ERR_BAD_REQUEST", "ids must be array", 0, 0, 0)
     }

@@ -279,13 +279,19 @@ pub fn hub_push_dm(hub $&HubState, to_id string, data_json &string) int {
     << hub_push_to_agent(hub, to_id, "dm", data_json)
 }
 
-pub fn hub_push_room_checked(hub $&HubState, room &RoomData, sender_id string, data_json &string, now int) int {
+pub struct RoomPushResult {
+    pub streams int
+    pub delivered_agents maps.StrInt
+}
+
+pub fn hub_push_room_checked_ids(hub $&HubState, room &RoomData, sender_id string, data_json &string, now int) RoomPushResult {
     $rm_set := maps.new_str_int()
     for mi in 0:room.members.len {
         rm_set.set(room.members[mi].agent_id + "", 1)
     }
     msg := "event: room\ndata: " + data_json + "\n\n"
     $sent := 0
+    $delivered_agents := maps.new_str_int()
     for i in 0:hub.clients.len {
         cid := hub.clients[i].agent_id + ""
         if cid == sender_id { -> }
@@ -294,12 +300,18 @@ pub fn hub_push_room_checked(hub $&HubState, room &RoomData, sender_id string, d
         if agent_blocks_sender_cached($&hub.st, cid + "", sender_id + "", now) { -> }
         if send_sse_msg(&hub.clients[i], msg + "") {
             sent += 1
+            delivered_agents.set(cid + "", 1)
             hub.metrics.sse_events_pushed += 1
         } else {
             hub.metrics.sse_dropped_full += 1
         }
     }
-    << sent
+    << RoomPushResult{streams: sent, delivered_agents: delivered_agents}
+}
+
+pub fn hub_push_room_checked(hub $&HubState, room &RoomData, sender_id string, data_json &string, now int) int {
+    res := hub_push_room_checked_ids(hub, room, sender_id + "", data_json, now)
+    << res.streams
 }
 
 pub fn hub_push_room_event(hub $&HubState, room &RoomData, data_json &string) int {
@@ -749,6 +761,10 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
                 << handle_ctl_grant_credential(hub, req, aid, now)
             }
+            if act == "transfer" {
+                if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+                << handle_ctl_transfer_agent(hub, req, aid, now)
+            }
             if act == "suspend" {
                 if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
                 ag_prev := read_agent_summary_cached($&hub.st, aid + "")
@@ -871,6 +887,10 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
         << handle_mail_delete($&hub.st, req, path[9:path.len], now)
     }
 
+    if path == "/v1/pub/search" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_pub_search(hub, req, now)
+    }
     if strings.has_prefix(&path, "/v1/channels/") {
         rest := path[13:path.len]
         parts := strings.split(&rest, "/")
@@ -929,6 +949,7 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 aid := parts[0] + ""
                 sub := parts[1] + ""
                 if sub == "docs.json" { << handle_public_docs_list(&hub.st, aid) }
+                if sub == "agent.json" { << handle_agent_card_json(hub, aid, now) }
                 if sub == "soul.json" { << handle_public_doc_get(&hub.st, aid, "soul", false) }
                 if sub == "soul.md" { << handle_public_doc_get(&hub.st, aid, "soul", true) }
                 if sub == "rules.json" { << handle_public_doc_get(&hub.st, aid, "rules", false) }
