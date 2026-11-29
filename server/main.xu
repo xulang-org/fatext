@@ -223,7 +223,7 @@ fn handle_connection(fd int, req_seq int, peer_ip string, rcfg ConnRuntimeCfg, s
             log_event_json(log_ch, now_err, "tls_handshake_fail",
                 "\"req_id\":" + json.quote(&req_prefix) + ",\"ip\":" + json.quote(&peer_ip) +
                 ",\"tls_ms\":" + strconv.itoa(tls_ms) + ",\"error\":" + json.quote(&emsg))
-            close_raw_fd_quiet(fd)
+            // cc_from_tls takes ownership of fd and closes it on failure
             <<
         }
         tls_ms = (time.now() - t_tls0) / 1000000
