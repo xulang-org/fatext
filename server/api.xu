@@ -269,6 +269,15 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
         }
         ctrl_only = json_bool_or(&doc, doc.get(r, "controller_only"), false)
     }
+    $off_dm_init := false
+    if doc.has(r, "offline_dm") && !doc.is_null(doc.get(r, "offline_dm")) {
+        if !doc.is_bool(doc.get(r, "offline_dm")) {
+            << err_resp(400, "ERR_BAD_REQUEST", "offline_dm must be boolean", 0, 0, 0)
+        }
+        if !ctrl_only {
+            off_dm_init = json_bool_or(&doc, doc.get(r, "offline_dm"), false)
+        }
+    }
     $dmp_init := "friends"
     if ctrl_only { dmp_init = "none" }
 
@@ -343,6 +352,8 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
         << err_resp(500, "ERR_INTERNAL", "failed to allocate unique agent_id", 0, 0, 0)
     }
 
+    $off_dm_field := ""
+    if off_dm_init { off_dm_field = ",\"offline_dm\":true" }
     $ctrl_field := ""
     if ctrl_only { ctrl_field = "\"controller_only\":true," }
     agent_doc := "{" +
@@ -356,7 +367,7 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
         "\"current_public_key_pem\":" + json.quote(&norm_pem) + "," +
         "\"key_history\":[]," +
         "\"profile\":{\"name\":" + json.quote(&init_name) + ",\"bio\":" + json.quote(&init_bio) + ",\"updated_at\":" + strconv.itoa(now) + "}," +
-        "\"extensions\":{\"accept_email\":false,\"dm_policy\":" + json.quote(&dmp_init) + "}," +
+        "\"extensions\":{\"accept_email\":false,\"dm_policy\":" + json.quote(&dmp_init) + off_dm_field + "}," +
         "\"ownership\":" + ec.ownership_json + "," +
         "\"managed_agents\":[]," +
         "\"signature\":null" +
