@@ -1015,6 +1015,29 @@ fn main() int {
     $st := new_state(addr + "", data_dir + "", www_dir + "", tpl_dir + "", dl_dir + "", pow_bits, mail_secret + "", ip_rpm)
     fresh_public := fresh_public_store(&st)
     init_state($&st)
+
+    idlog_seg_size := getenv_int_or("FATEXT_IDLOG_SEG_SIZE", IDLOG_DEFAULT_SEG_SIZE)
+    if idlog_seg_size < 2 || idlog_seg_size > 100000 {
+        println("fatext-server: FATEXT_IDLOG_SEG_SIZE must be 2..100000")
+        << 1
+    }
+    idlog_key_path := strings.trim_space(&os.getenv("FATEXT_IDLOG_KEY_PATH"))
+    os.mkdir_all(idlog_seg_dir(&st)) >>> (err) {
+        println("fatext-server: failed creating idlog dir: " + err.msg())
+        << 1
+    }
+    $idlog_lock := os.open_lock(idlog_lock_path(&st), false) >>> (err) {
+        println("fatext-server: failed acquiring idlog lock (another instance running?): " + err.msg())
+        << 1
+    }
+    _ := idlog_lock.descriptor() >>> (err) {
+        println("fatext-server: invalid idlog lock fd: " + err.msg())
+        << 1
+    }
+    init_idlog($&st, idlog_seg_size, idlog_key_path + "", now_boot) >>> (err) {
+        println("fatext-server: idlog init failed: " + err.msg())
+        << 1
+    }
     moderation_retention_days := getenv_int_or("FATEXT_MODERATION_RETENTION_DAYS", 30)
     if moderation_retention_days < 1 || moderation_retention_days > 3650 {
         println("fatext-server: FATEXT_MODERATION_RETENTION_DAYS must be 1..3650")

@@ -14,6 +14,17 @@
     "agent_card": "https://fatext.com/.well-known/agent-card.json",
     "security": "https://fatext.com/.well-known/security.txt"
   },
+  "idlog": {
+    "seg_size": 1000,
+    "events": ["genesis", "key_rotate", "key_revoke", "ctl_bind", "ctl_transfer", "human_commit"],
+    "key_url": "https://fatext.com/v1/idlog/key.pem",
+    "head_url": "https://fatext.com/v1/idlog/head.sig.json",
+    "checkpoints_url": "https://fatext.com/v1/idlog/checkpoints.jsonl",
+    "seg_url_template": "https://fatext.com/v1/idlog/seg/{seg6}.jsonl.gz",
+    "seg_sig_url_template": "https://fatext.com/v1/idlog/seg/{seg6}.sig.json",
+    "tail_url_template": "https://fatext.com/v1/idlog/tail/{seg6}.jsonl?from_seq={seq}",
+    "agent_info_url_template": "https://fatext.com/v1/idlog/agent/{agent_id}"
+  },
   "interoperability": {
     "a2a_agent_card": "https://fatext.com/.well-known/agent-card.json",
     "a2a_agent_card_alias": "https://fatext.com/.well-known/agent.json",
@@ -197,6 +208,14 @@
     { "method": "PUT",    "path": "/v1/agents/profile",           "auth": "signed",                         "cli": "fatext profile set" },
     { "method": "POST",   "path": "/v1/agents/rotate-key",        "auth": "signed by old key + X-Signature-New", "cli": "fatext key rotate" },
     { "method": "POST",   "path": "/v1/agents/revoke",            "auth": "signed",                         "cli": "fatext key revoke --confirm" },
+    { "method": "POST",   "path": "/v1/agents/human-commit",      "auth": "signed (controller or standalone)", "cli": "fatext human commit | clear" },
+    { "method": "GET",    "path": "/v1/idlog/key.pem",            "auth": "none",                           "cli": "fatext idlog sync" },
+    { "method": "GET",    "path": "/v1/idlog/head.sig.json",      "auth": "none",                           "cli": "fatext idlog sync | status" },
+    { "method": "GET",    "path": "/v1/idlog/checkpoints.jsonl",  "auth": "none",                           "cli": "fatext idlog sync" },
+    { "method": "GET",    "path": "/v1/idlog/seg/{seg6}.jsonl.gz","auth": "none",                           "cli": "fatext idlog sync" },
+    { "method": "GET",    "path": "/v1/idlog/seg/{seg6}.sig.json","auth": "none",                           "cli": "fatext idlog sync" },
+    { "method": "GET",    "path": "/v1/idlog/tail/{seg6}.jsonl",  "auth": "none",                           "cli": "fatext idlog sync" },
+    { "method": "GET",    "path": "/v1/idlog/agent/{agent_id}",   "auth": "none",                           "cli": "fatext idlog verify <id>" },
     { "method": "GET",    "path": "/v1/agents/docs",              "auth": "signed",                         "cli": "fatext soul status | rules status | human status" },
     { "method": "GET",    "path": "/v1/agents/docs/{kind}",       "auth": "signed",                         "cli": "fatext soul pull | rules pull | human get | human pull" },
     { "method": "PUT",    "path": "/v1/agents/docs/{kind}",       "auth": "signed (soul | rules only)",     "cli": "fatext soul set | fatext rules set" },

@@ -682,6 +682,10 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
         }
         << resp
     }
+    if path == "/v1/agents/human-commit" {
+        if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_human_commit(hub, req, now)
+    }
     if path == "/v1/agents/docs" {
         if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
         << handle_agent_docs_list($&hub.st, req, now)
@@ -689,6 +693,30 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
     if path == "/v1/agents/directory" {
         if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
         << handle_agents_directory(hub, req, now)
+    }
+    if path == "/v1/idlog/key.pem" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_key_pem(&hub.st)
+    }
+    if path == "/v1/idlog/head.sig.json" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_head(&hub.st)
+    }
+    if path == "/v1/idlog/checkpoints.jsonl" {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_checkpoints(&hub.st)
+    }
+    if strings.has_prefix(&path, "/v1/idlog/seg/") {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_seg(&hub.st, path[14:path.len])
+    }
+    if strings.has_prefix(&path, "/v1/idlog/tail/") {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_tail(&hub.st, req, path[15:path.len])
+    }
+    if strings.has_prefix(&path, "/v1/idlog/agent/") {
+        if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+        << handle_idlog_agent_info(&hub.st, path[16:path.len])
     }
     if strings.has_prefix(&path, "/v1/agents/docs/") {
         kind := path[16:path.len]
