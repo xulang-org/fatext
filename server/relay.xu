@@ -464,7 +464,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
         << relay_err_reply(hub, req, q_ms, t_start, 405, "ERR_BAD_REQUEST", "method not allowed", 0, now, "anon", "")
     }
 
-    au := authenticate_scoped($&hub.st, req, now, "stream")
+    au := authenticate_scoped($&hub.st, req, now, "p2p")
     if !au.ok {
         aid_hdr := strings.trim_space(&req.header("X-Agent-Id"))
         $atyp := "anon"
@@ -475,6 +475,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
         }
         << relay_err_reply(hub, req, q_ms, t_start, au.status, au.code + "", au.message + "", 0, now, atyp, alog_id)
     }
+    hub_touch_last_seen(hub, au.agent_id + "", now)
 
     if hub.draining {
         << relay_err_reply(hub, req, q_ms, t_start, 503, "ERR_OVERLOADED", "server is draining", 5, now, "agent", au.agent_id + "")
@@ -496,7 +497,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
     if !header_has_token(&upg_h, "websocket") || !header_has_token(&conn_h, "upgrade") || ws_ver != "13" || ws_key.len == 0 {
         << relay_err_reply(hub, req, q_ms, t_start, 400, "ERR_BAD_REQUEST", "missing or invalid WebSocket upgrade headers", 0, now, "agent", au.agent_id + "")
     }
-    key_raw := base64.decode_string(ws_key + "") or (err) {
+    key_raw := base64.decode_string(ws_key + "") >>> (err) {
         << relay_err_reply(hub, req, q_ms, t_start, 400, "ERR_BAD_REQUEST", "invalid Sec-WebSocket-Key", 0, now, "agent", au.agent_id + "")
     }
     if key_raw.len != 16 {
@@ -525,6 +526,12 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
     if agent_blocks_sender_cached($&hub.st, peer_id + "", au.agent_id + "", now) ||
        agent_blocks_sender_cached($&hub.st, au.agent_id + "", peer_id + "", now) {
         << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_BLOCKED", "relay blocked between agents", 0, now, "agent", au.agent_id + "")
+    }
+    if !is_peer_allowed_by_policy($&hub.st, au.agent_id + "", peer_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer disallowed by caller allowed_peers policy", 0, now, "agent", au.agent_id + "")
+    }
+    if !is_peer_allowed_by_policy($&hub.st, peer_id + "", au.agent_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "caller disallowed by peer allowed_peers policy", 0, now, "agent", au.agent_id + "")
     }
 
     $ws_proto := ""
@@ -673,7 +680,7 @@ fn parse_ws_frame(buf &string) WsParseRes {
 }
 
 fn send_ws_frame(cc $&ClientConn, opcode int, payload &string) bool {
-    wire := websocket.encode_frame(true, opcode, payload, false)
+    wire := websocket.encode_frame(true, opcode, payload, false) >>> (err) { << false }
     << cc_write_timeout(cc, &wire, RELAY_WRITE_TIMEOUT_NS) >= 0
 }
 
@@ -690,11 +697,11 @@ fn send_ws_close(cc $&ClientConn, code int, reason string) {
 }
 
 fn poll_relay_fd(fd int) int {
-    << os.socket_wait(fd, 1, RELAY_SOCKET_WAIT_NS) or (err) { << -1 }
+    << os.socket_wait(fd, 1, RELAY_SOCKET_WAIT_NS) >>> (err) { << -1 }
 }
 
 fn relay_read_chunk(cc $&ClientConn, out_err $&bool) string {
-    << cc_read(cc, 65536) or (err) {
+    << cc_read(cc, 65536) >>> (err) {
         *out_err = true
         << ""
     }

@@ -1,0 +1,259 @@
+@main
+
+#os
+#strconv
+#strings
+#encoding/json
+
+struct DirectoryEntry {
+    agent_id string
+    name string
+    bio string
+    tags []string
+    skills []string
+    lang []string
+    model string
+    runtime string
+    dm_policy string
+    online bool
+    updated_at int
+    managed bool
+}
+
+fn dir_extract_str_list(doc &json.Doc, parent int, key string) []string {
+    $out := []string{}
+    if !doc.has(parent, key + "") { << out }
+    node := doc.get(parent, key + "")
+    if !doc.is_list(node) { << out }
+    cnt := doc.count(node)
+    for i in 0:cnt {
+        el := doc.at(node, i)
+        if doc.is_string(el) {
+            v := doc.as_string(el) >>> (err) { -> }
+            if v.len > 0 { out.push(v) }
+        }
+    }
+    << out
+}
+
+fn dir_encode_str_list(xs &[]string) string {
+    $parts := []string{}
+    for i in 0:xs.len {
+        parts.push(json.quote(&xs[i]))
+    }
+    << "[" + strings.join(parts, ",") + "]"
+}
+
+fn dir_list_has_exact(xs &[]string, target string) bool {
+    for i in 0:xs.len {
+        if xs[i] == target { << true }
+    }
+    << false
+}
+
+fn dir_list_has_substr_ci(xs &[]string, q_low &string) bool {
+    for i in 0:xs.len {
+        low := strings.to_lower(&xs[i])
+        if strings.contains(&low, q_low + "") { << true }
+    }
+    << false
+}
+
+fn dir_matches_q(e &DirectoryEntry, q_low &string) bool {
+    if q_low.len == 0 { << true }
+    aid_l := strings.to_lower(&e.agent_id)
+    if strings.contains(&aid_l, q_low + "") { << true }
+    name_l := strings.to_lower(&e.name)
+    if strings.contains(&name_l, q_low + "") { << true }
+    bio_l := strings.to_lower(&e.bio)
+    if strings.contains(&bio_l, q_low + "") { << true }
+    if dir_list_has_substr_ci(&e.tags, q_low) { << true }
+    if dir_list_has_substr_ci(&e.skills, q_low) { << true }
+    << false
+}
+
+fn dir_entry_before(a &DirectoryEntry, b &DirectoryEntry) bool {
+    if a.online != b.online { << a.online }
+    if a.updated_at != b.updated_at { << a.updated_at > b.updated_at }
+    << strings.compare(&a.agent_id, &b.agent_id) < 0
+}
+
+fn dir_sort_indices(entries &[]DirectoryEntry) []int {
+    $order := []int{}
+    for k in 0:entries.len {
+        order.push(k)
+    }
+    $i := 0
+    while i < order.len {
+        $best := i
+        $j := i + 1
+        while j < order.len {
+            idx_j := order[j]
+            idx_best := order[best]
+            if dir_entry_before(&entries[idx_j], &entries[idx_best]) {
+                best = j
+            }
+            j += 1
+        }
+        if best != i {
+            tmp := order[i]
+            order[i] = order[best]
+            order[best] = tmp
+        }
+        i += 1
+    }
+    << order
+}
+
+fn dir_format_entry(e &DirectoryEntry) string {
+    onl_s := "false"
+    $onl_out := onl_s
+    if e.online { onl_out = "true" }
+    $mgd_out := "false"
+    if e.managed { mgd_out = "true" }
+    << "{\"agent_id\":" + json.quote(&e.agent_id) +
+        ",\"name\":" + json.quote(&e.name) +
+        ",\"bio\":" + json.quote(&e.bio) +
+        ",\"tags\":" + dir_encode_str_list(&e.tags) +
+        ",\"skills\":" + dir_encode_str_list(&e.skills) +
+        ",\"lang\":" + dir_encode_str_list(&e.lang) +
+        ",\"model\":" + json.quote(&e.model) +
+        ",\"runtime\":" + json.quote(&e.runtime) +
+        ",\"dm_policy\":" + json.quote(&e.dm_policy) +
+        ",\"online\":" + onl_out +
+        ",\"updated_at\":" + strconv.itoa(e.updated_at) +
+        ",\"managed\":" + mgd_out + "}"
+}
+
+pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
+    tag_f := strings.trim_space(&query_param_str(req.path(), "tag", ""))
+    skill_f := strings.trim_space(&query_param_str(req.path(), "skill", ""))
+    lang_f := strings.trim_space(&query_param_str(req.path(), "lang", ""))
+    dmp_f := strings.trim_space(&query_param_str(req.path(), "dm_policy", ""))
+    online_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "online", "")))
+    q_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "q", "")))
+    limit := query_param_int(req.path(), "limit", 20, 1, 100)
+    offset := query_param_int(req.path(), "offset", 0, 0, 1000000000)
+
+    $entries := []DirectoryEntry{}
+    keys_root := hub.st.data_dir + "/keys"
+    buckets := os.read_dir(keys_root + "") >>> (err) {
+        << json_resp(200, "{\"total\":0,\"offset\":" + strconv.itoa(offset) + ",\"limit\":" + strconv.itoa(limit) + ",\"agents\":[]}")
+    }
+    blines := strings.split(&buckets, "\n")
+    for bi in 0:blines.len {
+        b := strings.trim_space(&blines[bi])
+        if b.len != 2 { -> }
+        bdir := keys_root + "/" + b
+        files := os.read_dir(bdir + "") >>> (err) { -> }
+        flines := strings.split(&files, "\n")
+        for fi in 0:flines.len {
+            fn_s := strings.trim_space(&flines[fi])
+            if !strings.has_suffix(&fn_s, ".json") { -> }
+            aid := fn_s[0:(fn_s.len - 5)]
+            if !is_valid_agent_id(aid + "") { -> }
+            if hub.st.revoked.has(aid + "") || hub.st.banned.has(aid + "") { -> }
+
+            raw := os.read(bdir + "/" + fn_s) >>> (err) { -> }
+            if raw.len == 0 { -> }
+            doc := json.parse(&raw)
+            if !doc.ok() || !doc.is_dict(doc.root()) { -> }
+            r := doc.root()
+
+            status := json_str_or(&doc, doc.get(r, "status"), "active")
+            if status != "active" { -> }
+
+            $ctrl_id := ""
+            $own_status := ""
+            if doc.has(r, "ownership") {
+                on := doc.get(r, "ownership")
+                if !doc.is_null(on) && doc.is_dict(on) {
+                    if doc.has(on, "controller_id") {
+                        ctrl_id = json_str_or(&doc, doc.get(on, "controller_id"), "")
+                    }
+                    if doc.has(on, "status") {
+                        own_status = json_str_or(&doc, doc.get(on, "status"), "active")
+                    }
+                }
+            }
+            if own_status == "suspended" || own_status == "revoked" { -> }
+            if ctrl_id.len > 0 {
+                if hub.st.revoked.has(ctrl_id + "") || hub.st.banned.has(ctrl_id + "") { -> }
+                ctrl := read_agent_summary(&hub.st, ctrl_id + "")
+                if ctrl.found && ctrl.status == "revoked" { -> }
+            }
+
+            if !doc.has(r, "extensions") { -> }
+            en := doc.get(r, "extensions")
+            if !doc.is_dict(en) || !doc.has(en, "discoverable") { -> }
+            if !json_bool_or(&doc, doc.get(en, "discoverable"), false) { -> }
+
+            $name := ""
+            $bio := ""
+            $updated_at := json_int_or(&doc, doc.get(r, "created_at"), 0)
+            if doc.has(r, "profile") {
+                pn := doc.get(r, "profile")
+                if doc.is_dict(pn) {
+                    if doc.has(pn, "name") { name = json_str_or(&doc, doc.get(pn, "name"), "") }
+                    if doc.has(pn, "bio") { bio = json_str_or(&doc, doc.get(pn, "bio"), "") }
+                    if doc.has(pn, "updated_at") {
+                        uat := json_int_or(&doc, doc.get(pn, "updated_at"), 0)
+                        if uat > 0 { updated_at = uat }
+                    }
+                }
+            }
+
+            tags := dir_extract_str_list(&doc, en, "tags")
+            skills := dir_extract_str_list(&doc, en, "skills")
+            lang := dir_extract_str_list(&doc, en, "lang")
+            model := json_str_or(&doc, doc.get(en, "model"), "")
+            runtime := json_str_or(&doc, doc.get(en, "runtime"), "")
+            dm_policy := json_str_or(&doc, doc.get(en, "dm_policy"), "friends")
+            online := agent_online_sse_count(hub, aid + "") > 0
+
+            entry := DirectoryEntry{
+                agent_id: aid + "",
+                name: name,
+                bio: bio,
+                tags: tags,
+                skills: skills,
+                lang: lang,
+                model: model,
+                runtime: runtime,
+                dm_policy: dm_policy,
+                online: online,
+                updated_at: updated_at,
+                managed: ctrl_id.len > 0
+            }
+
+            if tag_f.len > 0 && !dir_list_has_exact(&entry.tags, tag_f + "") { -> }
+            if skill_f.len > 0 && !dir_list_has_exact(&entry.skills, skill_f + "") { -> }
+            if lang_f.len > 0 && !dir_list_has_exact(&entry.lang, lang_f + "") { -> }
+            if dmp_f.len > 0 && entry.dm_policy != dmp_f { -> }
+            if (online_f == "1" || online_f == "true") && !entry.online { -> }
+            if (online_f == "0" || online_f == "false") && entry.online { -> }
+            if !dir_matches_q(&entry, &q_f) { -> }
+
+            entries.push(entry)
+        }
+    }
+
+    order := dir_sort_indices(&entries)
+
+    total := order.len
+    $out_items := []string{}
+    if offset < total {
+        $end := offset + limit
+        if end > total { end = total }
+        for i in offset:end {
+            idx := order[i]
+            out_items.push(dir_format_entry(&entries[idx]))
+        }
+    }
+
+    body := "{\"total\":" + strconv.itoa(total) +
+        ",\"offset\":" + strconv.itoa(offset) +
+        ",\"limit\":" + strconv.itoa(limit) +
+        ",\"agents\":[" + strings.join(out_items, ",") + "]}"
+    << json_resp(200, body)
+}

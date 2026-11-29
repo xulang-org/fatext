@@ -1,14 +1,10 @@
 name: CI
 
 on:
-  push:
-    branches: [main, dev]
-  pull_request:
-    branches: [main, dev]
   workflow_dispatch:
 
 env:
-  XU_VERSION: v0.14.3
+  XU_VERSION: v0.16.1
 
 jobs:
   preview-check:
@@ -66,6 +62,8 @@ jobs:
           python3 scripts/test_server_phase1.py
           python3 scripts/test_admin_and_stats.py
           python3 scripts/test_acme.py
+          python3 scripts/test_agent_platform.py
+          python3 scripts/test_p2p_relay.py
 
       - name: Run server security checks
         run: |

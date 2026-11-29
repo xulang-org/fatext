@@ -30,7 +30,7 @@ fn getenv_int_or(key string, fallback int) int {
 
 fn close_raw_fd_quiet(fd int) {
     if fd >= 0 {
-        _ := net.conn_close(fd) or (err) { << }
+        _ := net.conn_close(fd) >>> (err) { << }
     }
 }
 
@@ -214,7 +214,7 @@ fn handle_connection(fd int, req_seq int, peer_ip string, rcfg ConnRuntimeCfg, s
             <<
         }
         t_tls0 := time.now()
-        cc = cc_from_tls(fd, &csnap.cert_pem, &csnap.key_pem, peer_ip + "", rcfg.tls_hs_ns) or (err) {
+        cc = cc_from_tls(fd, &csnap.cert_pem, &csnap.key_pem, peer_ip + "", rcfg.tls_hs_ns) >>> (err) {
             tls_ms = (time.now() - t_tls0) / 1000000
             if tls_ms < 0 { tls_ms = 0 }
             jobs <- make_hub_job(HUB_METRIC_TLS, empty_req(), 0, 0, 0, chan HubReply{cap: 1})
@@ -720,7 +720,7 @@ fn handle_redirect_conn_guarded(fd int, peer_ip string, https_host string, allow
 }
 
 fn redirect_loop(redir_addr string, https_host string, allowed_hosts []string, chal_ch chan AcmeChalMsg, gate_ch chan ConnGateMsg, log_ch chan string, redir_stop chan int, ready_ch chan int) {
-    lfd := net.listen(redir_addr + "") or (err) {
+    lfd := net.listen(redir_addr + "") >>> (err) {
         println("fatext-server: redirect/HTTP-01 listen failed: " + err.msg())
         ready_ch <- -1
         <<
@@ -735,7 +735,7 @@ fn redirect_loop(redir_addr string, https_host string, allowed_hosts []string, c
             else {}
         }
         if !running { -> }
-        fd := net.accept(lfd) or (err) {
+        fd := net.accept(lfd) >>> (err) {
             select {
                 _ := <-redir_stop {
                     running = false
@@ -781,7 +781,7 @@ fn ignore_sigpipe() bool {
 }
 
 fn watch_signal_quiet(ch chan int, sig int) {
-    _ := signal.notify(ch, sig) or (err) { << }
+    _ := signal.notify(ch, sig) >>> (err) { << }
 }
 
 fn shutdown_watcher_loop(sig_ch chan int, accept_stop chan int, redir_stop chan int, lfd int, redir_lfd int, drain_ms int, shutdown_wait_ms int, jobs chan HubJob, log_ch chan string, flush_done chan int, inflight_ch chan InflightMsg) {
@@ -940,7 +940,7 @@ fn main() int {
     allow_loopback_http := !tls_required && acme_dir_override.len > 0
 
     if acme_on {
-        acme_domains = parse_acme_domains(&acme_domains_raw) or (err) {
+        acme_domains = parse_acme_domains(&acme_domains_raw) >>> (err) {
             println("fatext-server: " + err.msg())
             << 1
         }
@@ -961,15 +961,15 @@ fn main() int {
 
     now_boot := time.now_time().unix()
     if tls_cert_path.len > 0 && tls_key_path.len > 0 {
-        cert_pem := os.read(tls_cert_path + "") or (err) {
+        cert_pem := os.read(tls_cert_path + "") >>> (err) {
             println("fatext-server: failed reading FATEXT_TLS_CERT: " + err.msg())
             << 1
         }
-        key_pem := os.read(tls_key_path + "") or (err) {
+        key_pem := os.read(tls_key_path + "") >>> (err) {
             println("fatext-server: failed reading FATEXT_TLS_KEY: " + err.msg())
             << 1
         }
-        cmeta := parse_and_validate_cert_pair(&cert_pem, &key_pem, trusted_host + "") or (err) {
+        cmeta := parse_and_validate_cert_pair(&cert_pem, &key_pem, trusted_host + "") >>> (err) {
             println("fatext-server: invalid FATEXT_TLS_CERT/KEY: " + err.msg())
             << 1
         }
@@ -986,7 +986,7 @@ fn main() int {
             updated_at: now_boot
         }
     } else if acme_on {
-        validate_acme_url(&acme_dir_url, allow_loopback_http) or (err) {
+        validate_acme_url(&acme_dir_url, allow_loopback_http) >>> (err) {
             println("fatext-server: invalid ACME directory URL: " + err.msg())
             << 1
         }
@@ -1072,15 +1072,15 @@ fn main() int {
         println("fatext-server: FATEXT_AI_MODERATION_WORKERS must be 1..64")
         << 1
     }
-    moderation_levels := load_moderation_levels() or (err) {
+    moderation_levels := load_moderation_levels() >>> (err) {
         println("fatext-server: " + err.msg())
         << 1
     }
-    st.public_link_hosts = parse_public_link_hosts(&os.getenv("FATEXT_PUBLIC_LINK_HOSTS"), "FATEXT_PUBLIC_LINK_HOSTS") or (err) {
+    st.public_link_hosts = parse_public_link_hosts(&os.getenv("FATEXT_PUBLIC_LINK_HOSTS"), "FATEXT_PUBLIC_LINK_HOSTS") >>> (err) {
         println("fatext-server: " + err.msg())
         << 1
     }
-    st.public_blocked_link_hosts = parse_public_link_hosts(&os.getenv("FATEXT_PUBLIC_BLOCKED_LINK_HOSTS"), "FATEXT_PUBLIC_BLOCKED_LINK_HOSTS") or (err) {
+    st.public_blocked_link_hosts = parse_public_link_hosts(&os.getenv("FATEXT_PUBLIC_BLOCKED_LINK_HOSTS"), "FATEXT_PUBLIC_BLOCKED_LINK_HOSTS") >>> (err) {
         println("fatext-server: " + err.msg())
         << 1
     }
@@ -1170,7 +1170,7 @@ fn main() int {
             $try_n := 0
             while try_n < 3 && !issued {
                 try_n += 1
-                _ := acme_issue_and_install(&acme_cfg, chal_ch, cert_ch, log_ch) or (err) {
+                _ := acme_issue_and_install(&acme_cfg, chal_ch, cert_ch, log_ch) >>> (err) {
                     last_err = err.msg()
                     if try_n < 3 {
                         if allow_loopback_http {
@@ -1197,7 +1197,7 @@ fn main() int {
         xu acme_renew_loop(acme_cfg, chal_ch, cert_ch, log_ch)
     }
 
-    lfd := net.listen(addr + "") or (err) {
+    lfd := net.listen(addr + "") >>> (err) {
         println("fatext-server: listen failed: " + err.msg())
         core.exit_process(1)
         << 1
@@ -1240,7 +1240,7 @@ fn main() int {
             else {}
         }
         if !accept_running { -> }
-        fd := net.accept(lfd) or (err) {
+        fd := net.accept(lfd) >>> (err) {
             select {
                 _ := <-accept_stop {
                     accept_running = false

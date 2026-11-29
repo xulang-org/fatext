@@ -124,14 +124,14 @@ pub fn parse_and_validate_cert_pair(cert_pem &string, key_pem &string, trusted_h
     if cert_ders.len == 0 {
         >> errors.new("tls: no CERTIFICATE PEM block found")
     }
-    cert := x509.parse_certificate(cert_ders[0] + "") or >>
+    cert := x509.parse_certificate(cert_ders[0] + "") >>>
     $intermediates := x509.new_cert_pool()
     for ci in 1:cert_ders.len {
-        issuer := x509.parse_certificate(cert_ders[ci] + "") or >>
+        issuer := x509.parse_certificate(cert_ders[ci] + "") >>>
         intermediates.add(issuer)
     }
-    priv := decode_rsa_private_pem(key_pem) or >>
-    want_spki := encode_rsa_spki_der(&priv.public) or >>
+    priv := decode_rsa_private_pem(key_pem) >>>
+    want_spki := encode_rsa_spki_der(&priv.public) >>>
     if cert.raw_subject_public_key_info != want_spki {
         >> errors.new("tls: certificate public key does not match private key")
     }
@@ -154,7 +154,7 @@ pub fn parse_and_validate_cert_pair(cert_pem &string, key_pem &string, trusted_h
             >> errors.new("tls: certificate must have a DNS subjectAltName")
         }
         roots := x509.system_cert_pool()
-        cert.verify_with_pools(trusted_host, now, &roots, &intermediates) or >>
+        cert.verify_with_pools(trusted_host, now, &roots, &intermediates) >>>
     }
 
     $dns_list := []string{}
@@ -365,7 +365,7 @@ pub fn acme_url_origin(raw_url &string) string {
         >> errors.new("acme: URL contains invalid authority")
     }
     $u := url.new_url()
-    u.parse(raw_url + "") or >>
+    u.parse(raw_url + "") >>>
     sch := strings.to_lower(&u.scheme())
     $host := strings.to_lower(&strings.trim_space(&u.host()))
     if host.len == 0 {
@@ -395,7 +395,7 @@ pub fn validate_acme_url(raw_url &string, allow_loopback_http bool) int {
         >> errors.new("acme: disallowed URL format")
     }
     $u := url.new_url()
-    u.parse(raw_url + "") or >>
+    u.parse(raw_url + "") >>>
     sch := strings.to_lower(&u.scheme())
     host := strings.to_lower(&strings.trim_space(&u.host()))
     if host.len == 0 {
@@ -438,9 +438,9 @@ pub fn validate_acme_url(raw_url &string, allow_loopback_http bool) int {
 }
 
 pub fn validate_acme_url_origin(raw_url &string, expected_origin &string, allow_loopback_http bool) int {
-    validate_acme_url(raw_url, allow_loopback_http) or >>
+    validate_acme_url(raw_url, allow_loopback_http) >>>
     if expected_origin.len > 0 {
-        orig := acme_url_origin(raw_url) or >>
+        orig := acme_url_origin(raw_url) >>>
         if orig != *expected_origin {
             >> errors.new("acme: cross-origin URL rejected: " + truncate_acme_str(&orig, 128))
         }
@@ -449,24 +449,24 @@ pub fn validate_acme_url_origin(raw_url &string, expected_origin &string, allow_
 }
 
 fn load_or_create_account_key(acme_dir string) string {
-    ensure_dir_mode(acme_dir + "", 448) or >>
+    ensure_dir_mode(acme_dir + "", 448) >>>
     kpath := acme_dir + "/account.key.pem"
     raw := read_file_or_empty(kpath + "")
     if raw.len > 0 {
-        priv := ecdsa.parse_private_pem(&raw) or >>
+        priv := ecdsa.parse_private_pem(&raw) >>>
         if priv.len != ecdsa.PRIVATE_KEY_SIZE_P256 {
             >> errors.new("acme: account key must be ECDSA P-256")
         }
         << priv
     }
-    priv := ecdsa.generate_key(ecdsa.P256) or >>
-    pem_s := ecdsa.marshal_pkcs8_pem(&priv) or >>
-    write_atomic_mode(kpath + "", &pem_s, 384) or >>
+    priv := ecdsa.generate_key(ecdsa.P256) >>>
+    pem_s := ecdsa.marshal_pkcs8_pem(&priv) >>>
+    write_atomic_mode(kpath + "", &pem_s, 384) >>>
     << priv
 }
 
 fn ec_p256_jwk_canon(acct_priv &string) string {
-    pub_pt := ecdsa.public(acct_priv) or >>
+    pub_pt := ecdsa.public(acct_priv) >>>
     if pub_pt.len != ecdsa.PUBLIC_KEY_SIZE_P256 || (pub_pt[0] & 255) != 4 {
         >> errors.new("acme: invalid P-256 public key")
     }
@@ -503,14 +503,14 @@ fn parse_retry_after_sec(raw &string) int {
 }
 
 fn acme_http_do(method string, target_url string, expected_origin string, extra string, body &string, insecure_tls bool, allow_loopback_http bool) AcmeHttpResp {
-    validate_acme_url_origin(&target_url, &expected_origin, allow_loopback_http) or >>
+    validate_acme_url_origin(&target_url, &expected_origin, allow_loopback_http) >>>
     $cl := http.new_client()
     cl.set_timeout(30000000000)
     cl.max_redirects = -1
     cl.max_response_bytes = 262144
     cl.insecure_skip_verify = insecure_tls
     $full_extra := extra + "User-Agent: fatext-server/3.0\r\nConnection: close\r\n"
-    resp := cl.do_extra(method, target_url, full_extra, body) or >>
+    resp := cl.do_extra(method, target_url, full_extra, body) >>>
     ra_s := resp.header("Retry-After")
     << AcmeHttpResp{
         status: resp.status_code(),
@@ -523,9 +523,9 @@ fn acme_http_do(method string, target_url string, expected_origin string, extra 
 
 fn acme_fetch_nonce(new_nonce_url string, expected_origin string, insecure_tls bool, allow_loopback_http bool) string {
     empty := ""
-    r := acme_http_do("HEAD", new_nonce_url + "", expected_origin + "", "", &empty, insecure_tls, allow_loopback_http) or >>
+    r := acme_http_do("HEAD", new_nonce_url + "", expected_origin + "", "", &empty, insecure_tls, allow_loopback_http) >>>
     if r.nonce.len > 0 { << r.nonce }
-    r2 := acme_http_do("GET", new_nonce_url + "", expected_origin + "", "", &empty, insecure_tls, allow_loopback_http) or >>
+    r2 := acme_http_do("GET", new_nonce_url + "", expected_origin + "", "", &empty, insecure_tls, allow_loopback_http) >>>
     if r2.nonce.len > 0 { << r2.nonce }
     >> errors.new("acme: server did not return Replay-Nonce")
 }
@@ -545,7 +545,7 @@ fn acme_build_jws(acct_priv &string, jwk_canon &string, kid string, nonce string
     }
     signing_input := prot_b64 + "." + pay_b64
     dig := sha256.sum256_bytes(signing_input)
-    sig_raw := ecdsa.sign_raw_p256(acct_priv, &dig) or >>
+    sig_raw := ecdsa.sign_raw_p256(acct_priv, &dig) >>>
     sig_b64 := base64.encode_raw_url(sig_raw)
     << "{\"protected\":" + json.quote(&prot_b64) +
         ",\"payload\":" + json.quote(&pay_b64) +
@@ -597,11 +597,11 @@ fn acme_jws_post(acct_priv &string, jwk_canon &string, kid string, new_nonce_url
             nonce_box[0] = ""
         }
         if nonce.len == 0 {
-            nonce = acme_fetch_nonce(new_nonce_url + "", expected_origin + "", insecure_tls, allow_loopback_http) or >>
+            nonce = acme_fetch_nonce(new_nonce_url + "", expected_origin + "", insecure_tls, allow_loopback_http) >>>
         }
-        jws_body := acme_build_jws(acct_priv, jwk_canon, kid + "", nonce + "", target_url + "", payload_json) or >>
+        jws_body := acme_build_jws(acct_priv, jwk_canon, kid + "", nonce + "", target_url + "", payload_json) >>>
         hdr := "Content-Type: application/jose+json\r\n" + extra_hdr
-        r := acme_http_do("POST", target_url + "", expected_origin + "", hdr, &jws_body, insecure_tls, allow_loopback_http) or >>
+        r := acme_http_do("POST", target_url + "", expected_origin + "", hdr, &jws_body, insecure_tls, allow_loopback_http) >>>
         if r.nonce.len > 0 {
             set_nonce_box(nonce_box, r.nonce + "")
         }
@@ -639,13 +639,13 @@ fn domains_json_array(domains &[]string) string {
 }
 
 pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch chan CertStoreMsg, log_ch chan string) CertMeta {
-    acct_priv := load_or_create_account_key(cfg.acme_dir + "") or >>
-    jwk_canon := ec_p256_jwk_canon(&acct_priv) or >>
+    acct_priv := load_or_create_account_key(cfg.acme_dir + "") >>>
+    jwk_canon := ec_p256_jwk_canon(&acct_priv) >>>
     thumb := jwk_thumbprint(&jwk_canon)
 
-    dir_origin := acme_url_origin(&cfg.directory_url) or >>
+    dir_origin := acme_url_origin(&cfg.directory_url) >>>
     empty := ""
-    dir_r := acme_http_do("GET", cfg.directory_url + "", dir_origin + "", "", &empty, cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    dir_r := acme_http_do("GET", cfg.directory_url + "", dir_origin + "", "", &empty, cfg.insecure_tls, cfg.allow_loopback_http) >>>
     if dir_r.status != 200 {
         >> errors.new("acme: directory HTTP " + strconv.itoa(dir_r.status) + ": " + extract_acme_err_detail(&dir_r.body))
     }
@@ -660,11 +660,11 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     new_nonce_url := json_str_or(&dir_doc, dir_doc.get(dr, "newNonce"), "")
     new_acct_url := json_str_or(&dir_doc, dir_doc.get(dr, "newAccount"), "")
     new_order_url := json_str_or(&dir_doc, dir_doc.get(dr, "newOrder"), "")
-    validate_acme_url_origin(&new_nonce_url, &dir_origin, cfg.allow_loopback_http) or >>
-    validate_acme_url_origin(&new_acct_url, &dir_origin, cfg.allow_loopback_http) or >>
-    validate_acme_url_origin(&new_order_url, &dir_origin, cfg.allow_loopback_http) or >>
+    validate_acme_url_origin(&new_nonce_url, &dir_origin, cfg.allow_loopback_http) >>>
+    validate_acme_url_origin(&new_acct_url, &dir_origin, cfg.allow_loopback_http) >>>
+    validate_acme_url_origin(&new_order_url, &dir_origin, cfg.allow_loopback_http) >>>
 
-    n0 := acme_fetch_nonce(new_nonce_url + "", dir_origin + "", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    n0 := acme_fetch_nonce(new_nonce_url + "", dir_origin + "", cfg.insecure_tls, cfg.allow_loopback_http) >>>
     $nonce_box := [n0]
 
     $acct_payload := "{\"termsOfServiceAgreed\":true"
@@ -673,7 +673,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         acct_payload = acct_payload + ",\"contact\":[" + json.quote(&mailto) + "]"
     }
     acct_payload = acct_payload + "}"
-    acct_r := acme_jws_post(&acct_priv, &jwk_canon, "", new_nonce_url + "", dir_origin + "", $&nonce_box, new_acct_url + "", &acct_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    acct_r := acme_jws_post(&acct_priv, &jwk_canon, "", new_nonce_url + "", dir_origin + "", $&nonce_box, new_acct_url + "", &acct_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) >>>
     if acct_r.status != 200 && acct_r.status != 201 {
         >> errors.new("acme: newAccount HTTP " + strconv.itoa(acct_r.status) + ": " + extract_acme_err_detail(&acct_r.body))
     }
@@ -681,7 +681,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     if kid.len == 0 {
         >> errors.new("acme: newAccount missing Location header")
     }
-    validate_acme_url_origin(&kid, &dir_origin, cfg.allow_loopback_http) or >>
+    validate_acme_url_origin(&kid, &dir_origin, cfg.allow_loopback_http) >>>
 
     $id_parts := []string{}
     for i in 0:cfg.domains.len {
@@ -689,7 +689,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         id_parts.push("{\"type\":\"dns\",\"value\":" + json.quote(&dv) + "}")
     }
     order_payload := "{\"identifiers\":[" + strings.join(id_parts, ",") + "]}"
-    ord_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, new_order_url + "", &order_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    ord_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, new_order_url + "", &order_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) >>>
     if ord_r.status != 201 {
         >> errors.new("acme: newOrder HTTP " + strconv.itoa(ord_r.status) + ": " + extract_acme_err_detail(&ord_r.body))
     }
@@ -697,7 +697,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     if order_url.len == 0 {
         >> errors.new("acme: newOrder missing Location header")
     }
-    validate_acme_url_origin(&order_url, &dir_origin, cfg.allow_loopback_http) or >>
+    validate_acme_url_origin(&order_url, &dir_origin, cfg.allow_loopback_http) >>>
 
     odoc := json.parse(&ord_r.body)
     if !odoc.ok() || !odoc.is_dict(odoc.root()) {
@@ -708,7 +708,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         >> errors.new("acme: newOrder response missing finalize or authorizations")
     }
     finalize_url := json_str_or(&odoc, odoc.get(oroot, "finalize"), "")
-    validate_acme_url_origin(&finalize_url, &dir_origin, cfg.allow_loopback_http) or >>
+    validate_acme_url_origin(&finalize_url, &dir_origin, cfg.allow_loopback_http) >>>
     authz_node := odoc.get(oroot, "authorizations")
     if !odoc.is_list(authz_node) {
         >> errors.new("acme: authorizations is not a list")
@@ -717,7 +717,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     for i in 0:odoc.count(authz_node) {
         au := json_str_or(&odoc, odoc.at(authz_node, i), "")
         if au.len > 0 {
-            validate_acme_url_origin(&au, &dir_origin, cfg.allow_loopback_http) or >>
+            validate_acme_url_origin(&au, &dir_origin, cfg.allow_loopback_http) >>>
             authz_urls.push(au)
         }
     }
@@ -725,7 +725,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     $active_tokens := []string{}
     for ai in 0:authz_urls.len {
         aurl := authz_urls[ai] + ""
-        az_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, aurl + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) or (err) {
+        az_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, aurl + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) >>> (err) {
             cleanup_acme_tokens(chal_ch, &active_tokens)
             >> err
         }
@@ -767,7 +767,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
             cleanup_acme_tokens(chal_ch, &active_tokens)
             >> errors.new("acme: no valid http-01 challenge in authorization")
         }
-        validate_acme_url_origin(&chal_url, &dir_origin, cfg.allow_loopback_http) or (err) {
+        validate_acme_url_origin(&chal_url, &dir_origin, cfg.allow_loopback_http) >>> (err) {
             cleanup_acme_tokens(chal_ch, &active_tokens)
             >> err
         }
@@ -777,7 +777,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         active_tokens.push(chal_tok + "")
 
         trig_body := "{}"
-        tr_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, chal_url + "", &trig_body, "", cfg.insecure_tls, cfg.allow_loopback_http) or (err) {
+        tr_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, chal_url + "", &trig_body, "", cfg.insecure_tls, cfg.allow_loopback_http) >>> (err) {
             cleanup_acme_tokens(chal_ch, &active_tokens)
             >> err
         }
@@ -791,7 +791,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         while p < 90 {
             p += 1
             clamp_poll_sleep(tr_r.retry_after)
-            pr := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, aurl + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) or (err) {
+            pr := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, aurl + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) >>> (err) {
                 cleanup_acme_tokens(chal_ch, &active_tokens)
                 >> err
             }
@@ -821,13 +821,13 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     }
     cleanup_acme_tokens(chal_ch, &active_tokens)
 
-    cert_priv := rsa.generate_key(2048) or >>
-    key_pem := encode_rsa_private_pem(&cert_priv) or >>
-    csr_der := build_rsa_csr_der(&cert_priv, &cfg.domains) or >>
+    cert_priv := rsa.generate_key(2048) >>>
+    key_pem := encode_rsa_private_pem(&cert_priv) >>>
+    csr_der := build_rsa_csr_der(&cert_priv, &cfg.domains) >>>
     csr_b64 := base64.encode_raw_url(csr_der + "")
 
     fin_payload := "{\"csr\":" + json.quote(&csr_b64) + "}"
-    fin_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, finalize_url + "", &fin_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    fin_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, finalize_url + "", &fin_payload, "", cfg.insecure_tls, cfg.allow_loopback_http) >>>
     if fin_r.status < 200 || fin_r.status >= 300 {
         >> errors.new("acme: finalize HTTP " + strconv.itoa(fin_r.status) + ": " + extract_acme_err_detail(&fin_r.body))
     }
@@ -848,7 +848,7 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
         }
         op += 1
         clamp_poll_sleep(last_ra)
-        or_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, order_url + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+        or_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, order_url + "", &empty, "", cfg.insecure_tls, cfg.allow_loopback_http) >>>
         last_ra = or_r.retry_after
         if or_r.status != 200 {
             >> errors.new("acme: order poll HTTP " + strconv.itoa(or_r.status))
@@ -863,23 +863,23 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
     if ord_st != "valid" || cert_url.len == 0 {
         >> errors.new("acme: order finalization timed out without certificate URL")
     }
-    validate_acme_url_origin(&cert_url, &dir_origin, cfg.allow_loopback_http) or >>
+    validate_acme_url_origin(&cert_url, &dir_origin, cfg.allow_loopback_http) >>>
 
-    dl_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, cert_url + "", &empty, "Accept: application/pem-certificate-chain\r\n", cfg.insecure_tls, cfg.allow_loopback_http) or >>
+    dl_r := acme_jws_post(&acct_priv, &jwk_canon, kid + "", new_nonce_url + "", dir_origin + "", $&nonce_box, cert_url + "", &empty, "Accept: application/pem-certificate-chain\r\n", cfg.insecure_tls, cfg.allow_loopback_http) >>>
     if dl_r.status != 200 || dl_r.body.len == 0 {
         >> errors.new("acme: certificate download HTTP " + strconv.itoa(dl_r.status))
     }
     cert_pem := dl_r.body + ""
 
-    meta := parse_and_validate_cert_pair(&cert_pem, &key_pem, cfg.trusted_host + "") or >>
+    meta := parse_and_validate_cert_pair(&cert_pem, &key_pem, cfg.trusted_host + "") >>>
     if !cert_covers_domains(&meta, &cfg.domains) {
         >> errors.new("acme: issued certificate does not cover all configured domains")
     }
     now := time.now_time().unix()
 
-    ensure_dir_mode(cfg.acme_dir + "", 448) or >>
-    write_atomic_mode(cfg.acme_dir + "/privkey.pem", &key_pem, 384) or >>
-    write_atomic_mode(cfg.acme_dir + "/fullchain.pem", &cert_pem, 420) or >>
+    ensure_dir_mode(cfg.acme_dir + "", 448) >>>
+    write_atomic_mode(cfg.acme_dir + "/privkey.pem", &key_pem, 384) >>>
+    write_atomic_mode(cfg.acme_dir + "/fullchain.pem", &cert_pem, 420) >>>
 
     cert_store_set(cert_ch, CertSnapshot{
         enabled: true,
@@ -904,10 +904,10 @@ pub fn acme_issue_and_install(cfg &AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch
 pub fn acme_try_load_cached(cfg &AcmeConfig, cert_ch chan CertStoreMsg, log_ch chan string) bool {
     cert_path := cfg.acme_dir + "/fullchain.pem"
     key_path := cfg.acme_dir + "/privkey.pem"
-    cert_pem := os.read(cert_path + "") or (err) { << false }
-    key_pem := os.read(key_path + "") or (err) { << false }
+    cert_pem := os.read(cert_path + "") >>> (err) { << false }
+    key_pem := os.read(key_path + "") >>> (err) { << false }
     if cert_pem.len == 0 || key_pem.len == 0 { << false }
-    meta := parse_and_validate_cert_pair(&cert_pem, &key_pem, cfg.trusted_host + "") or (err) { << false }
+    meta := parse_and_validate_cert_pair(&cert_pem, &key_pem, cfg.trusted_host + "") >>> (err) { << false }
     now := time.now_time().unix()
     if !cert_covers_domains(&meta, &cfg.domains) { << false }
 
@@ -944,7 +944,7 @@ pub fn acme_renew_loop(cfg AcmeConfig, chal_ch chan AcmeChalMsg, cert_ch chan Ce
         now := time.now_time().unix()
         need := (!snap.enabled) || (snap.cert_pem.len == 0) || (snap.not_after <= now + cfg.renew_days * 86400) || (!snap_covers_domains(&snap.domains_csv, &cfg.domains))
         if need {
-            _ := acme_issue_and_install(&cfg, chal_ch, cert_ch, log_ch) or (err) {
+            _ := acme_issue_and_install(&cfg, chal_ch, cert_ch, log_ch) >>> (err) {
                 if backoff_sec == 0 {
                     if cfg.check_sec <= 5 {
                         backoff_sec = 1

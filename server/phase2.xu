@@ -117,7 +117,7 @@ fn load_friends_data(st &State, aid string, now int) FriendsData {
         cached := str_map_get_or(&st.friends_raw_cache, aid + "", "")
         << parse_friends_raw(&cached, now)
     }
-    raw := os.read(friends_path(st, aid + "")) or (err) { << empty_friends_data() }
+    raw := os.read(friends_path(st, aid + "")) >>> (err) { << empty_friends_data() }
     << parse_friends_raw(&raw, now)
 }
 
@@ -126,7 +126,7 @@ fn load_friends_data_cached(st $&State, aid string, now int) FriendsData {
         cached := str_map_get_or(&st.friends_raw_cache, aid + "", "")
         << parse_friends_raw(&cached, now)
     }
-    raw := os.read(friends_path(st, aid + "")) or (err) {
+    raw := os.read(friends_path(st, aid + "")) >>> (err) {
         empty_doc := "{\"friends\":[],\"incoming\":[],\"outgoing\":[],\"blocks\":[]}\n"
         str_map_set($&st.friends_raw_cache, aid + "", empty_doc)
         str_map_set($&st.agent_blocks_flat, aid + "", "")
@@ -162,7 +162,7 @@ fn save_friends_data(st $&State, aid string, fd &FriendsData) int {
         "],\"blocks\":[" + strings.join(bl_s, ",") +
         "],\"req_day\":" + json.quote(&fd.req_day) +
         ",\"req_day_count\":" + strconv.itoa(fd.req_day_count) + "}\n"
-    rc := write_atomic(friends_path(st, aid + ""), &doc_s) or >>
+    rc := write_atomic(friends_path(st, aid + ""), &doc_s) >>>
     str_map_set($&st.friends_raw_cache, aid + "", doc_s)
     str_map_set($&st.agent_blocks_flat, aid + "", blocks_flat_str(&fd.blocks))
     << rc
@@ -289,10 +289,10 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
     }
 
     norm_new_pem := normalize_pem(&new_pem_raw)
-    new_pk := parse_spki_rsa_pem(&norm_new_pem) or (err) {
+    new_pk := parse_spki_rsa_pem(&norm_new_pem) >>> (err) {
         << err_resp(400, "ERR_BAD_REQUEST", err.msg(), 0, 0, 0)
     }
-    old_pk := parse_spki_rsa_pem(&au.agent.pub_pem) or (err) {
+    old_pk := parse_spki_rsa_pem(&au.agent.pub_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "stored public key invalid", 0, 0, 0)
     }
 
@@ -366,10 +366,10 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
         << err_resp(413, "ERR_PAYLOAD_TOO_LARGE", "identity document exceeds 65536 bytes", 0, 0, 0)
     }
 
-    write_atomic(agent_json_path(&hub.st, aid + ""), &updated_doc) or (err) {
+    write_atomic(agent_json_path(&hub.st, aid + ""), &updated_doc) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed saving rotated identity doc", 0, 0, 0)
     }
-    write_atomic(agent_pem_path(&hub.st, aid + ""), &norm_new_pem) or (err) {
+    write_atomic(agent_pem_path(&hub.st, aid + ""), &norm_new_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed saving rotated public pem", 0, 0, 0)
     }
     invalidate_agent_cache($&hub.st, aid + "")
@@ -433,6 +433,9 @@ pub fn handle_friend_request(st $&State, req &HttpReq, now int) HttpResp {
     if tag.ownership_status == "suspended" {
         << err_resp(403, "ERR_AGENT_SUSPENDED", "target agent is suspended", 0, 0, 0)
     }
+    if !is_peer_allowed_by_policy(st, au.agent_id + "", tid + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "target disallowed by controller allowed_peers policy", 0, 0, 0)
+    }
 
     $my_fd := load_friends_data_cached(st, au.agent_id + "", now)
     $t_fd := load_friends_data_cached(st, tid + "", now)
@@ -469,8 +472,8 @@ pub fn handle_friend_request(st $&State, req &HttpReq, now int) HttpResp {
     t_fd.in_note.push(note + "")
     t_fd.in_ts.push(now)
 
-    save_friends_data(st, au.agent_id + "", &my_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save friends failed", 0, 0, 0) }
-    save_friends_data(st, tid + "", &t_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save target friends failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &my_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save friends failed", 0, 0, 0) }
+    save_friends_data(st, tid + "", &t_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save target friends failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true,\"status\":\"pending\"}")
 }
 
@@ -495,8 +498,8 @@ pub fn handle_friend_accept(st $&State, req &HttpReq, now int) HttpResp {
     remove_out_req($&t_fd, au.agent_id + "")
     if !str_list_contains(&my_fd.friends, tid + "") { my_fd.friends.push(tid + "") }
     if !str_list_contains(&t_fd.friends, au.agent_id + "") { t_fd.friends.push(au.agent_id + "") }
-    save_friends_data(st, au.agent_id + "", &my_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
-    save_friends_data(st, tid + "", &t_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &my_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, tid + "", &t_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true,\"status\":\"accepted\"}")
 }
 
@@ -511,8 +514,8 @@ pub fn handle_friend_reject(st $&State, req &HttpReq, now int) HttpResp {
     $t_fd := load_friends_data(st, tid + "", now)
     remove_in_req($&my_fd, tid + "")
     remove_out_req($&t_fd, au.agent_id + "")
-    save_friends_data(st, au.agent_id + "", &my_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
-    save_friends_data(st, tid + "", &t_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &my_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, tid + "", &t_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true,\"status\":\"rejected\"}")
 }
 
@@ -524,8 +527,8 @@ pub fn handle_friend_rm(st $&State, req &HttpReq, tid string, now int) HttpResp 
     $t_fd := load_friends_data(st, tid + "", now)
     my_fd.friends = remove_str_from(&my_fd.friends, tid + "")
     t_fd.friends = remove_str_from(&t_fd.friends, au.agent_id + "")
-    save_friends_data(st, au.agent_id + "", &my_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
-    save_friends_data(st, tid + "", &t_fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &my_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, tid + "", &t_fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true}")
 }
 
@@ -554,7 +557,7 @@ pub fn handle_block_add(st $&State, req &HttpReq, now int) HttpResp {
         }
         fd.blocks.push(tgt + "")
     }
-    save_friends_data(st, au.agent_id + "", &fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true,\"target\":" + json.quote(&tgt) + "}")
 }
 
@@ -563,7 +566,7 @@ pub fn handle_block_rm(st $&State, req &HttpReq, tgt string, now int) HttpResp {
     if !au.ok { << err_resp(au.status, au.code, au.message, 0, 0, 0) }
     $fd := load_friends_data(st, au.agent_id + "", now)
     fd.blocks = remove_str_from(&fd.blocks, tgt + "")
-    save_friends_data(st, au.agent_id + "", &fd) or (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
+    save_friends_data(st, au.agent_id + "", &fd) >>> (err) { << err_resp(500, "ERR_INTERNAL", "save failed", 0, 0, 0) }
     << json_resp(200, "{\"ok\":true}")
 }
 
@@ -573,11 +576,11 @@ pub fn handle_block_rm(st $&State, req &HttpReq, tgt string, now int) HttpResp {
 
 fn read_webhook_signature(conn &net.Conn, target &string, payload &string) string {
     query := *target + "\n" + sha256.sum256(*payload + "") + "\n"
-    n := conn.write(&query) or (err) { << "" }
+    n := conn.write(&query) >>> (err) { << "" }
     if n != query.len { << "" }
     $line := ""
     while line.len < 1024 && !strings.has_suffix(&line, "\n") {
-        part := conn.read(1024 - line.len) or (err) { << "" }
+        part := conn.read(1024 - line.len) >>> (err) { << "" }
         if part.len == 0 { << "" }
         line = line + part
     }
@@ -588,20 +591,20 @@ fn read_webhook_signature(conn &net.Conn, target &string, payload &string) strin
 }
 
 fn webhook_signature_headers(sock string, target &string, payload &string) string {
-    $conn := net.dial_timeout("unix", sock, 2000000000) or (err) { << "" }
-    conn.set_deadline(time.now() + 2000000000) or (err) {
-        _ := conn.close() or (close_err) { << "" }
+    $conn := net.dial_timeout("unix", sock, 2000000000) >>> (err) { << "" }
+    conn.set_deadline(time.now() + 2000000000) >>> (err) {
+        _ := conn.close() >>> (close_err) { << "" }
         << ""
     }
     headers := read_webhook_signature(&conn, target, payload)
-    _ := conn.close() or (err) { << "" }
+    _ := conn.close() >>> (err) { << "" }
     << headers
 }
 
 fn deliver_webhook(sock string, url_s string, payload string) {
     ip := resolve_public_webhook_ip(&url_s)
     if ip.len == 0 { << }
-    u := url.parse(url_s + "") or (err) { << }
+    u := url.parse(url_s + "") >>> (err) { << }
     host := extract_https_host(&url_s)
     $port := u.port()
     if port.len == 0 { port = "443" }
@@ -613,33 +616,33 @@ fn deliver_webhook(sock string, url_s string, payload string) {
 
 fn post_webhook(addr string, host string, authority string, target string, headers &string, payload &string) {
     deadline := time.now() + 5000000000
-    $nc := net.dial_timeout("tcp", addr, 5000000000) or (err) { << }
-    fd := nc.descriptor() or (err) {
-        _ := nc.close() or (close_err) { << }
+    $nc := net.dial_timeout("tcp", addr, 5000000000) >>> (err) { << }
+    fd := nc.descriptor() >>> (err) {
+        _ := nc.close() >>> (close_err) { << }
         <<
     }
-    nc.set_deadline(deadline) or (err) {
+    nc.set_deadline(deadline) >>> (err) {
         close_raw_fd_quiet(fd)
         <<
     }
     $cfg := tls.new_config(host)
     cfg.set_next_protos(["http/1.1"])
-    $tc := tls.client(nc, &cfg) or (err) {
+    $tc := tls.client(nc, &cfg) >>> (err) {
         close_raw_fd_quiet(fd)
         <<
     }
     request := "POST " + target + " HTTP/1.1\r\nHost: " + authority + "\r\n" +
         *headers + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: " +
         strconv.itoa(payload.len) + "\r\n\r\n" + *payload
-    tc.write(&request) or (err) {
-        _ := tc.close() or (close_err) { << }
+    tc.write(&request) >>> (err) {
+        _ := tc.close() >>> (close_err) { << }
         <<
     }
-    _ := tc.read(4096) or (err) {
-        _ := tc.close() or (close_err) { << }
+    _ := tc.read(4096) >>> (err) {
+        _ := tc.close() >>> (close_err) { << }
         <<
     }
-    _ := tc.close() or (err) { << }
+    _ := tc.close() >>> (err) { << }
 }
 
 pub fn webhook_worker_loop(ch chan string, signer_socket string) {
@@ -664,7 +667,7 @@ fn queue_webhook(hub &HubState, tag &AgentSummary, body string) bool {
 }
 
 fn count_mail_files(mdir string) int {
-    raw_names := os.read_dir(mdir + "") or (err) { << 0 }
+    raw_names := os.read_dir(mdir + "") >>> (err) { << 0 }
     lines := strings.split(&raw_names, "\n")
     $cnt := 0
     for i in 0:lines.len {
@@ -676,7 +679,7 @@ fn count_mail_files(mdir string) int {
     << cnt
 }
 
-fn agent_ext_str(ag &AgentSummary, key string, def string) string {
+pub fn agent_ext_str(ag &AgentSummary, key string, def string) string {
     doc := json.parse(&ag.raw_json)
     if !doc.ok() || !doc.has(doc.root(), "extensions") { << def }
     en := doc.get(doc.root(), "extensions")
@@ -684,7 +687,7 @@ fn agent_ext_str(ag &AgentSummary, key string, def string) string {
     << json_str_or(&doc, doc.get(en, key + ""), def)
 }
 
-fn agent_ext_bool(ag &AgentSummary, key string, def bool) bool {
+pub fn agent_ext_bool(ag &AgentSummary, key string, def bool) bool {
     doc := json.parse(&ag.raw_json)
     if !doc.ok() || !doc.has(doc.root(), "extensions") { << def }
     en := doc.get(doc.root(), "extensions")
@@ -774,6 +777,12 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
     if str_list_contains(&t_fd.blocks, au.agent_id + "") {
         << err_resp(403, "ERR_FORBIDDEN", "blocked by recipient", 0, 0, 0)
     }
+    if !is_peer_allowed_by_policy($&hub.st, au.agent_id + "", to_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient disallowed by sender controller allowed_peers policy", 0, 0, 0)
+    }
+    if !is_peer_allowed_by_policy($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "sender disallowed by recipient controller allowed_peers policy", 0, 0, 0)
+    }
     dmp := agent_ext_str(&tag, "dm_policy", "friends")
     if dmp == "none" {
         << err_resp(403, "ERR_FORBIDDEN", "recipient disables direct messages", 0, 0, 0)
@@ -781,7 +790,15 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
     if dmp == "friends" && to_id != au.agent_id && !str_list_contains(&t_fd.friends, au.agent_id + "") {
         << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is friends", 0, 0, 0)
     }
+    if dmp == "family" && to_id != au.agent_id && !is_same_family($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is family", 0, 0, 0)
+    }
+    if dmp == "controller" && to_id != au.agent_id && !is_controller_pair($&hub.st, to_id + "", au.agent_id + "") {
+        << err_resp(403, "ERR_FORBIDDEN", "recipient dm_policy is controller", 0, 0, 0)
+    }
 
+    q_val := query_param_str(req.path(), "queue", "")
+    want_queue := q_val == "1" || q_val == "true"
     del_res := deliver_dm_relay_raw(hub, &tag, au.agent_id + "", to_id + "", &compact_body, now)
     if strings.has_prefix(&del_res, "sse:") {
         cnt_s := del_res[4:del_res.len]
@@ -789,6 +806,17 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
             "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +
             ",\"delivered\":\"sse\",\"streams\":" + cnt_s + ",\"bytes\":" + strconv.itoa(compact_body.len))
         << json_resp(202, "{\"ok\":true,\"delivered\":\"sse\",\"streams\":" + cnt_s + "}")
+    }
+    if del_res == "dropped_offline" && (want_queue || agent_ext_bool(&tag, "offline_dm", false)) {
+        qr := queue_offline_dm($&hub.st, au.agent_id + "", to_id + "", &compact_body, now)
+        if !qr.ok {
+            << err_resp(qr.status, qr.code, qr.message, 0, 0, 0)
+        }
+        log_event_json(hub.log_ch, now, "dm_relay",
+            "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +
+            ",\"delivered\":\"queued\",\"dm_id\":" + json.quote(&qr.dm_id) +
+            ",\"streams\":0,\"bytes\":" + strconv.itoa(compact_body.len))
+        << json_resp(202, "{\"ok\":true,\"delivered\":\"queued\",\"dm_id\":" + json.quote(&qr.dm_id) + ",\"expires_at\":" + strconv.itoa(qr.expires_at) + "}")
     }
     log_event_json(hub.log_ch, now, "dm_relay",
         "\"from\":" + json.quote(&au.agent_id) + ",\"to\":" + json.quote(&to_id) +
@@ -861,10 +889,10 @@ pub fn handle_mail_ingest(hub $&HubState, req &HttpReq, now int) HttpResp {
         }
     }
 
-    pk := parse_spki_rsa_pem(&tag.pub_pem) or (err) {
+    pk := parse_spki_rsa_pem(&tag.pub_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "recipient public key invalid", 0, 0, 0)
     }
-    ul := new_ulid() or (err) { << err_resp(500, "ERR_INTERNAL", "RNG failure", 0, 0, 0) }
+    ul := new_ulid() >>> (err) { << err_resp(500, "ERR_INTERNAL", "RNG failure", 0, 0, 0) }
     mail_id := "eml_" + ul
 
     $spf_s := "false"
@@ -881,7 +909,7 @@ pub fn handle_mail_ingest(hub $&HubState, req &HttpReq, now int) HttpResp {
         ",\"spf_pass\":" + spf_s + "" +
         ",\"dkim_pass\":" + dkim_s + "" +
         ",\"dmarc_pass\":" + dmarc_s + "" + "}"
-    env_json := encrypt_mail_envelope(to_id + "", mail_id + "", tag.key_version, &pk, &pt_inner) or (err) {
+    env_json := encrypt_mail_envelope(to_id + "", mail_id + "", tag.key_version, &pk, &pt_inner) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "encryption failed: " + err.msg(), 0, 0, 0)
     }
 
@@ -894,7 +922,7 @@ pub fn handle_mail_ingest(hub $&HubState, req &HttpReq, now int) HttpResp {
         ",\"envelope\":" + env_json + "}\n"
 
     mkdir_all_quiet(mail_dir(&hub.st, to_id + ""))
-    write_atomic(mail_item_path(&hub.st, to_id + "", mail_id + ""), &stored_json) or (err) {
+    write_atomic(mail_item_path(&hub.st, to_id + "", mail_id + ""), &stored_json) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed persisting encrypted mail", 0, 0, 0)
     }
     ev_data := "{\"mail_id\":" + json.quote(&mail_id) + ",\"received_at\":" + strconv.itoa(rat) + "}"
@@ -916,7 +944,7 @@ pub fn handle_mail_list(st $&State, req &HttpReq, now int) HttpResp {
     au := authenticate_scoped(st, req, now, "mail")
     if !au.ok { << err_resp(au.status, au.code, au.message, 0, 0, 0) }
     mdir := mail_dir(st, au.agent_id + "")
-    raw_names := os.read_dir(mdir + "") or (err) {
+    raw_names := os.read_dir(mdir + "") >>> (err) {
         << json_resp(200, "{\"mail\":[]}")
     }
     $since := ""
@@ -967,7 +995,7 @@ pub fn handle_mail_list(st $&State, req &HttpReq, now int) HttpResp {
         mid := json_str_or(&doc, doc.get(r, "mail_id"), "")
         rat := json_int_or(&doc, doc.get(r, "received_at"), 0)
         if rat > 0 && now - rat > MAIL_TTL_SEC {
-            _ := os.remove(full) or (err) { -> }
+            _ := os.remove(full) >>> (err) { -> }
             ->
         }
         if since.len > 0 && strings.compare(&mid, &since) <= 0 {
@@ -985,7 +1013,7 @@ pub fn handle_mail_delete(st $&State, req &HttpReq, mail_id string, now int) Htt
         << err_resp(404, "ERR_NOT_FOUND", "mail not found", 0, 0, 0)
     }
     p := mail_item_path(st, au.agent_id + "", mail_id + "")
-    _ := os.remove(p) or (err) {
+    _ := os.remove(p) >>> (err) {
         << err_resp(404, "ERR_NOT_FOUND", "mail not found", 0, 0, 0)
     }
     << json_resp(200, "{\"ok\":true,\"deleted\":" + json.quote(&mail_id) + "}")

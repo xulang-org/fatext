@@ -574,9 +574,9 @@ def main() -> int:
             assert_eq(st_dr, 409, f"duplicate revoked suffix expected 409: {raw_dr}")
             assert_eq(json.loads(raw_dr)["error"]["code"], "ERR_CONFLICT", raw_dr)
 
-            print("[8/8] Test discovery (/k/<aid>.json, /a/<aid>), friends, DM, WS relay & worker.js with hierarchical ID...")
+            print("[8/9] Test discovery (/k/<aid>.json, /a/<aid>), friends, DM, WS relay & worker.js with hierarchical ID...")
             enr_w2 = make_enrollment(
-                ctl_id, ctl_priv, "cred_01JFFFFFFFFFFFFFFFFFFFFFFF", "w2", ["pub", "dm", "social", "stream"],
+                ctl_id, ctl_priv, "cred_01JFFFFFFFFFFFFFFFFFFFFFFF", "w2", ["pub", "dm", "social", "stream", "p2p", "profile"],
                 agent_suffix="worker2",
             )
             w2_id, w2_priv, _ = register_agent(api_url, td_p, "w2", enrollment=enr_w2)
@@ -671,6 +671,208 @@ assert(AGENT_RE.test("{ctl_id}_worker1"), "AGENT_RE accepts lowercase hierarchic
 """
             res_node = subprocess.run(["node", "--input-type=module", "-e", node_script], capture_output=True, text=True)
             assert_eq(res_node.returncode, 0, f"worker.js check failed: {res_node.stderr}")
+
+            print("[9/9] Test S1 fleet policy: p2p scope, dm_policy (family/controller), allowed_peers fencing, skills/JCS order & presence...")
+            def try_ws_handshake(path: str, headers: dict[str, str]) -> tuple[int, str]:
+                sock = socket.create_connection((HOST, port), timeout=10.0)
+                sock.settimeout(10.0)
+                try:
+                    ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+                    req_hdrs = {
+                        "Host": f"{HOST}:{port}",
+                        "Upgrade": "websocket",
+                        "Connection": "Upgrade",
+                        "Sec-WebSocket-Key": ws_key,
+                        "Sec-WebSocket-Version": "13",
+                        "Sec-WebSocket-Protocol": RELAY_SUBPROTO,
+                        **headers,
+                    }
+                    wire = ("\r\n".join([f"GET {path} HTTP/1.1"] + [f"{k}: {v}" for k, v in req_hdrs.items()]) + "\r\n\r\n").encode("utf-8")
+                    sock.sendall(wire)
+                    buf = bytearray()
+                    while b"\r\n\r\n" not in buf:
+                        chunk = sock.recv(4096)
+                        if not chunk:
+                            break
+                        buf.extend(chunk)
+                    sep = buf.find(b"\r\n\r\n")
+                    head = bytes(buf[:sep]).decode("utf-8", errors="replace")
+                    status = int(head.split("\r\n")[0].split(" ", 2)[1])
+                    body = bytes(buf[sep + 4 :]).decode("utf-8", errors="replace")
+                    return status, body
+                finally:
+                    sock.close()
+
+            # Enroll w3 with stream scope ONLY (no p2p) to verify p2p scope isolation
+            enr_w3 = make_enrollment(
+                ctl_id, ctl_priv, "cred_01JGGGGGGGGGGGGGGGGGGGGGGG", "w3", ["pub", "dm", "social", "stream"],
+                agent_suffix="worker3",
+            )
+            w3_id, w3_priv, _ = register_agent(api_url, td_p, "w3", enrollment=enr_w3)
+            rpath_w3 = f"/v1/p2p/relay?session=s_scope01&peer={peer_id}"
+            st_ws3, body_ws3 = try_ws_handshake(rpath_w3, signed_headers(w3_id, w3_priv, "GET", rpath_w3, b""))
+            assert_eq(st_ws3, 403, f"stream-only worker must fail p2p relay 403: {body_ws3}")
+            assert_eq(json.loads(body_ws3)["error"]["code"], "ERR_SCOPE_DENIED", body_ws3)
+
+            # Enroll w4 with profile + dm + p2p scopes for JCS extensions & family tests
+            enr_w4 = make_enrollment(
+                ctl_id, ctl_priv, "cred_01JHHHHHHHHHHHHHHHHHHHHHHH", "w4", ["profile", "dm", "p2p", "social"],
+                agent_suffix="worker4",
+            )
+            w4_id, w4_priv, _ = register_agent(api_url, td_p, "w4", enrollment=enr_w4)
+
+            # PUT /v1/agents/profile must reject allowed_peers and invalid skills
+            bad_prof = json.dumps({"revision": 1, "extensions": {"allowed_peers": ["controller"]}}).encode("utf-8")
+            st_bp, raw_bp = http_req(
+                f"{api_url}/v1/agents/profile", method="PUT", body=bad_prof,
+                headers=signed_headers(w4_id, w4_priv, "PUT", "/v1/agents/profile", bad_prof),
+            )
+            assert_eq(st_bp, 400, f"profile must reject allowed_peers: {raw_bp}")
+            assert_eq(json.loads(raw_bp)["error"]["code"], "ERR_UNKNOWN_EXT_FIELD", raw_bp)
+
+            bad_skill = json.dumps({"revision": 1, "extensions": {"skills": ["BadSkill"]}}).encode("utf-8")
+            st_bs, raw_bs = http_req(
+                f"{api_url}/v1/agents/profile", method="PUT", body=bad_skill,
+                headers=signed_headers(w4_id, w4_priv, "PUT", "/v1/agents/profile", bad_skill),
+            )
+            assert_eq(st_bs, 400, f"invalid skill rejected: {raw_bs}")
+
+            # Verify false/empty discoverable, offline_dm, skills are omitted in JCS order (on w2)
+            omit_prof = json.dumps({
+                "revision": 1,
+                "extensions": {"discoverable": False, "offline_dm": False, "skills": [], "dm_policy": "friends"},
+            }).encode("utf-8")
+            st_op, raw_op = http_req(
+                f"{api_url}/v1/agents/profile", method="PUT", body=omit_prof,
+                headers=signed_headers(w2_id, w2_priv, "PUT", "/v1/agents/profile", omit_prof),
+            )
+            assert_eq(st_op, 200, f"omit profile update: {raw_op}")
+            _, raw_kj_omit = http_req(f"{api_url}/k/{w2_id}.json")
+            ext_omit = json.loads(raw_kj_omit)["extensions"]
+            assert_eq(list(ext_omit.keys()), ["accept_email", "dm_policy"], f"default false/empty omitted: {ext_omit}")
+
+            # Set discoverable=True, offline_dm=True, skills=[...], and verify alphabetical JCS key order (on w4)
+            full_prof = json.dumps({
+                "revision": 1,
+                "extensions": {
+                    "webhook_url": "https://example.com/hook",
+                    "tags": ["ops"],
+                    "skills": ["code-review", "xu:build_1"],
+                    "runtime": "xu",
+                    "owner_name": "Ops",
+                    "owner_bio": "Fleet",
+                    "offline_dm": True,
+                    "model": "gpt-5",
+                    "lang": ["en"],
+                    "homepage": "https://example.com",
+                    "dm_policy": "family",
+                    "discoverable": True,
+                    "accept_email": True,
+                },
+            }).encode("utf-8")
+            st_fp, raw_fp = http_req(
+                f"{api_url}/v1/agents/profile", method="PUT", body=full_prof,
+                headers=signed_headers(w4_id, w4_priv, "PUT", "/v1/agents/profile", full_prof),
+            )
+            assert_eq(st_fp, 200, f"full profile update: {raw_fp}")
+            _, raw_kj_full = http_req(f"{api_url}/k/{w4_id}.json")
+            ext_full = json.loads(raw_kj_full)["extensions"]
+            expected_keys = [
+                "accept_email", "discoverable", "dm_policy", "homepage", "lang",
+                "model", "offline_dm", "owner_bio", "owner_name", "runtime",
+                "skills", "tags", "webhook_url",
+            ]
+            assert_eq(list(ext_full.keys()), expected_keys, f"JCS key order mismatch: {list(ext_full.keys())}")
+
+            # Controller updates policy to dm_policy=family + allowed_peers=["family"] -> preserves ext keys!
+            pol1_body = json.dumps({"dm_policy": "family", "allowed_peers": ["family"]}).encode("utf-8")
+            st_p1, raw_p1 = http_req(
+                f"{api_url}/v1/ctl/agents/{w4_id}/policy", method="PUT", body=pol1_body,
+                headers=signed_headers(ctl_id, ctl_priv, "PUT", f"/v1/ctl/agents/{w4_id}/policy", pol1_body),
+            )
+            assert_eq(st_p1, 200, f"ctl policy family: {raw_p1}")
+            assert_eq(json.loads(raw_p1)["allowed_peers"], ["family"], raw_p1)
+            _, raw_kj_pol1 = http_req(f"{api_url}/k/{w4_id}.json")
+            assert_eq(list(json.loads(raw_kj_pol1)["extensions"].keys()), expected_keys, "policy update preserves all ext keys in JCS order")
+
+            # Family DM allowed from sibling w2 and controller ctl_id, rejected from outsider peer_id
+            dm_p = json.dumps({"v": 1, "alg": "x", "ek": "e", "iv": "i", "ct": "c"}).encode("utf-8")
+            st_dm_sib, raw_dm_sib = http_req(
+                f"{api_url}/v1/dm/{w4_id}", method="POST", body=dm_p,
+                headers=signed_headers(w2_id, w2_priv, "POST", f"/v1/dm/{w4_id}", dm_p),
+            )
+            assert_eq(st_dm_sib, 202, f"sibling DM under family policy: {raw_dm_sib}")
+            st_dm_ctl, raw_dm_ctl = http_req(
+                f"{api_url}/v1/dm/{w4_id}", method="POST", body=dm_p,
+                headers=signed_headers(ctl_id, ctl_priv, "POST", f"/v1/dm/{w4_id}", dm_p),
+            )
+            assert_eq(st_dm_ctl, 202, f"controller DM under family policy: {raw_dm_ctl}")
+            st_dm_out, raw_dm_out = http_req(
+                f"{api_url}/v1/dm/{w4_id}", method="POST", body=dm_p,
+                headers=signed_headers(peer_id, peer_priv, "POST", f"/v1/dm/{w4_id}", dm_p),
+            )
+            assert_eq(st_dm_out, 403, f"outsider DM under family policy must be 403: {raw_dm_out}")
+
+            # Policy dm_policy=controller + allowed_peers=["controller"]
+            pol2_body = json.dumps({"dm_policy": "controller", "allowed_peers": ["controller"]}).encode("utf-8")
+            st_p2, raw_p2 = http_req(
+                f"{api_url}/v1/ctl/agents/{w4_id}/policy", method="PUT", body=pol2_body,
+                headers=signed_headers(ctl_id, ctl_priv, "PUT", f"/v1/ctl/agents/{w4_id}/policy", pol2_body),
+            )
+            assert_eq(st_p2, 200, f"ctl policy controller: {raw_p2}")
+            st_dm_sib2, _ = http_req(
+                f"{api_url}/v1/dm/{w4_id}", method="POST", body=dm_p,
+                headers=signed_headers(w2_id, w2_priv, "POST", f"/v1/dm/{w4_id}", dm_p),
+            )
+            assert_eq(st_dm_sib2, 403, "sibling DM under controller policy must be 403")
+            st_dm_ctl2, _ = http_req(
+                f"{api_url}/v1/dm/{w4_id}", method="POST", body=dm_p,
+                headers=signed_headers(ctl_id, ctl_priv, "POST", f"/v1/dm/{w4_id}", dm_p),
+            )
+            assert_eq(st_dm_ctl2, 202, "controller DM under controller policy must be 202")
+
+            # Fenced w4 cannot send friend request, DM, or p2p relay to peer_id
+            fr_fence = json.dumps({"agent_id": peer_id, "note": "fenced"}).encode("utf-8")
+            st_frf, raw_frf = http_req(
+                f"{api_url}/v1/friends/request", method="POST", body=fr_fence,
+                headers=signed_headers(w4_id, w4_priv, "POST", "/v1/friends/request", fr_fence),
+            )
+            assert_eq(st_frf, 403, f"fenced friend request must be 403: {raw_frf}")
+            st_dmf, raw_dmf = http_req(
+                f"{api_url}/v1/dm/{peer_id}", method="POST", body=dm_p,
+                headers=signed_headers(w4_id, w4_priv, "POST", f"/v1/dm/{peer_id}", dm_p),
+            )
+            assert_eq(st_dmf, 403, f"fenced outgoing DM must be 403: {raw_dmf}")
+            rpath_f1 = f"/v1/p2p/relay?session=s_fence01&peer={peer_id}"
+            st_wsf1, _ = try_ws_handshake(rpath_f1, signed_headers(w4_id, w4_priv, "GET", rpath_f1, b""))
+            assert_eq(st_wsf1, 403, "fenced caller p2p relay must be 403")
+            rpath_f2 = f"/v1/p2p/relay?session=s_fence01&peer={w4_id}"
+            st_wsf2, _ = try_ws_handshake(rpath_f2, signed_headers(peer_id, peer_priv, "GET", rpath_f2, b""))
+            assert_eq(st_wsf2, 403, "fenced peer p2p relay must be 403")
+
+            # Clear allowed_peers via [] -> p2p relay allowed again
+            pol_clr = json.dumps({"allowed_peers": []}).encode("utf-8")
+            st_pc, raw_pc = http_req(
+                f"{api_url}/v1/ctl/agents/{w4_id}/policy", method="PUT", body=pol_clr,
+                headers=signed_headers(ctl_id, ctl_priv, "PUT", f"/v1/ctl/agents/{w4_id}/policy", pol_clr),
+            )
+            assert_eq(st_pc, 200, f"clear allowed_peers: {raw_pc}")
+            assert_eq(json.loads(raw_pc)["allowed_peers"], [], raw_pc)
+            ws_f4 = MinimalWsClient.connect(port, rpath_f1, signed_headers(w4_id, w4_priv, "GET", rpath_f1, b""))
+            ws_f4.close()
+
+            # Check GET /v1/ctl/agents presence & policy fields
+            st_ca2, raw_ca2 = http_req(
+                f"{api_url}/v1/ctl/agents",
+                headers=signed_headers(ctl_id, ctl_priv, "GET", "/v1/ctl/agents", b""),
+            )
+            assert_eq(st_ca2, 200, f"GET /v1/ctl/agents presence: {raw_ca2}")
+            ca2 = {a["agent_id"]: a for a in json.loads(raw_ca2)["agents"]}
+            assert_eq(ca2[w4_id]["online_sse"], 0, ca2[w4_id])
+            assert_eq(ca2[w4_id]["online"], False, ca2[w4_id])
+            assert_true(ca2[w4_id]["last_seen_at"] > 0, f"expected last_seen_at > 0: {ca2[w4_id]}")
+            assert_eq(ca2[w4_id]["dm_policy"], "controller", ca2[w4_id])
+            assert_eq(ca2[w4_id]["allowed_peers"], [], ca2[w4_id])
 
             print("OK: RAM-only controller pairing & hierarchical agent ID server tests passed.")
             return 0

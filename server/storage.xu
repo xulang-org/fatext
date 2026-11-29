@@ -143,6 +143,7 @@ pub struct State {
     pub agent_blocks_flat maps.StrStr
     pub room_raw_cache maps.StrStr
     pub last_map_sweep int
+    pub last_auth_agent string
 }
 
 pub fn new_state(addr string, data_dir string, www_dir string, templates_dir string, dl_dir string, pow_bits int, mail_secret string, ip_rpm int) State {
@@ -212,7 +213,8 @@ pub fn new_state(addr string, data_dir string, www_dir string, templates_dir str
         friends_raw_cache: maps.new_str_str(),
         agent_blocks_flat: maps.new_str_str(),
         room_raw_cache: maps.new_str_str(),
-        last_map_sweep: 0
+        last_map_sweep: 0,
+        last_auth_agent: ""
     }
 }
 
@@ -291,14 +293,26 @@ pub fn agent_doc_path(st &State, agent_id string, kind string) string {
     << agent_doc_dir(st, agent_id + "") + "/" + kind + ".json"
 }
 
+pub fn ctl_policy_dir(st &State) string {
+    << st.data_dir + "/ctl_policy"
+}
+
+pub fn ctl_policy_path(st &State, aid string) string {
+    << ctl_policy_dir(st) + "/" + aid + ".json"
+}
+
+pub fn dm_queue_dir(st &State, aid string) string {
+    << st.data_dir + "/dm_queue/" + aid
+}
+
 pub fn write_atomic(path string, data &string) int {
     tmp := path + ".tmp." + strconv.itoa(os.getpid()) + "." + strconv.itoa(time.now())
-    os.write(tmp + "", data + "") or (err) {
-        _ := os.remove(tmp + "") or (e2) { << 0 }
+    os.write(tmp + "", data + "") >>> (err) {
+        _ := os.remove(tmp + "") >>> (e2) { << 0 }
         >> err
     }
-    os.rename(tmp + "", path) or (err) {
-        _ := os.remove(tmp + "") or (e2) { << 0 }
+    os.rename(tmp + "", path) >>> (err) {
+        _ := os.remove(tmp + "") >>> (e2) { << 0 }
         >> err
     }
     << 0
@@ -307,76 +321,76 @@ pub fn write_atomic(path string, data &string) int {
 pub fn write_atomic_mode(path string, data &string, mode int) int {
     tmp := path + ".tmp." + strconv.itoa(os.getpid()) + "." + strconv.itoa(time.now())
     empty := ""
-    os.write(tmp + "", empty) or >>
-    os.chmod(tmp + "", mode) or (err) {
-        _ := os.remove(tmp + "") or (e2) { << 0 }
+    os.write(tmp + "", empty) >>>
+    os.chmod(tmp + "", mode) >>> (err) {
+        _ := os.remove(tmp + "") >>> (e2) { << 0 }
         >> err
     }
-    os.write(tmp + "", data + "") or (err) {
-        _ := os.remove(tmp + "") or (e2) { << 0 }
+    os.write(tmp + "", data + "") >>> (err) {
+        _ := os.remove(tmp + "") >>> (e2) { << 0 }
         >> err
     }
-    os.rename(tmp + "", path) or (err) {
-        _ := os.remove(tmp + "") or (e2) { << 0 }
+    os.rename(tmp + "", path) >>> (err) {
+        _ := os.remove(tmp + "") >>> (e2) { << 0 }
         >> err
     }
     << 0
 }
 
 pub fn ensure_dir_mode(path string, mode int) int {
-    os.mkdir_all(path + "") or >>
-    os.chmod(path + "", mode) or >>
+    os.mkdir_all(path + "") >>>
+    os.chmod(path + "", mode) >>>
     << 0
 }
 
 pub fn read_file_or_empty(path string) string {
-    << os.read(path) or (err) { << "" }
+    << os.read(path) >>> (err) { << "" }
 }
 
 pub fn close_file_quiet(f $&os.File) {
-    f.close() or (err) { << }
+    f.close() >>> (err) { << }
 }
 
 pub fn mkdir_all_quiet(path string) {
-    os.mkdir_all(path) or (err) { << }
+    os.mkdir_all(path) >>> (err) { << }
 }
 
 pub fn write_atomic_quiet(path string, data &string) {
-    write_atomic(path, data) or (err) { << }
+    write_atomic(path, data) >>> (err) { << }
 }
 
 pub fn append_jsonl(path string, line string) int {
-    $f := os.open_append(path) or >>
-    f.write(line + "\n") or (err) {
+    $f := os.open_append(path) >>>
+    f.write(line + "\n") >>> (err) {
         close_file_quiet($&f)
         >> err
     }
-    f.close() or >>
+    f.close() >>>
     << 0
 }
 
 pub fn append_jsonl_quiet(path string, line string) {
-    append_jsonl(path, line) or (err) { << }
+    append_jsonl(path, line) >>> (err) { << }
 }
 
 pub fn json_str_or(doc &json.Doc, node int, def string) string {
     if node < 0 { << def }
-    << doc.as_string(node) or (err) { << def }
+    << doc.as_string(node) >>> (err) { << def }
 }
 
 pub fn json_int_or(doc &json.Doc, node int, def int) int {
     if node < 0 { << def }
-    << doc.as_int(node) or (err) { << def }
+    << doc.as_int(node) >>> (err) { << def }
 }
 
 pub fn json_bool_or(doc &json.Doc, node int, def bool) bool {
     if node < 0 { << def }
-    << doc.as_bool(node) or (err) { << def }
+    << doc.as_bool(node) >>> (err) { << def }
 }
 
 pub fn json_encode_or(doc &json.Doc, node int, def string) string {
     if node < 0 { << def }
-    << doc.encode(node) or (err) { << def }
+    << doc.encode(node) >>> (err) { << def }
 }
 
 fn default_channels_json() string {
@@ -395,7 +409,7 @@ fn parse_channels_data(st $&State, raw &string) {
     for i in 0:cnt {
         el := doc.at(arr, i)
         if doc.is_dict(el) && doc.has(el, "name") {
-            nm := doc.as_string(doc.get(el, "name")) or (err) { -> }
+            nm := doc.as_string(doc.get(el, "name")) >>> (err) { -> }
             $desc := ""
             if doc.has(el, "description") {
                 desc = json_str_or(&doc, doc.get(el, "description"), "")
@@ -421,7 +435,7 @@ pub fn read_channel_names_from_disk(data_dir string) []string {
     for i in 0:cnt {
         el := doc.at(arr, i)
         if doc.is_dict(el) && doc.has(el, "name") {
-            nm := doc.as_string(doc.get(el, "name")) or (err) { -> }
+            nm := doc.as_string(doc.get(el, "name")) >>> (err) { -> }
             if nm.len > 0 { out.push(nm) }
         }
     }
@@ -441,9 +455,9 @@ fn parse_pins_data(st $&State, raw &string) {
         el := doc.at(arr, i)
         if !doc.is_dict(el) { -> }
         if !doc.has(el, "msg_id") || !doc.has(el, "pin_type") { -> }
-        mid := doc.as_string(doc.get(el, "msg_id")) or (err) { -> }
+        mid := doc.as_string(doc.get(el, "msg_id")) >>> (err) { -> }
         if !is_valid_msg_id(mid + "") { -> }
-        pt := doc.as_string(doc.get(el, "pin_type")) or (err) { -> }
+        pt := doc.as_string(doc.get(el, "pin_type")) >>> (err) { -> }
         $lbl := "ANNOUNCEMENT"
         if pt == "sponsored" { lbl = "SPONSORED" }
         if doc.has(el, "label") {
@@ -509,11 +523,11 @@ pub fn map_set(m $&maps.StrInt, k string, v int) {
 }
 
 pub fn map_get_or(m &maps.StrInt, k string, def int) int {
-    << m.get(k) or (err) { << def }
+    << m.get(k) >>> (err) { << def }
 }
 
 pub fn str_map_get_or(m &maps.StrStr, k string, def string) string {
-    << m.get(k) or (err) { << def }
+    << m.get(k) >>> (err) { << def }
 }
 
 pub fn str_map_set(m $&maps.StrStr, k string, v string) {
@@ -662,7 +676,7 @@ fn restore_today_daily_limits(st $&State, today string) {
 }
 
 fn file_exists(path string) bool {
-    _ := os.stat(path) or (err) { << false }
+    _ := os.stat(path) >>> (err) { << false }
     << true
 }
 
@@ -671,6 +685,7 @@ pub fn init_state(st $&State) {
     mkdir_all_quiet(st.data_dir + "/friends")
     mkdir_all_quiet(st.data_dir + "/mail")
     mkdir_all_quiet(st.data_dir + "/docs")
+    mkdir_all_quiet(ctl_policy_dir(st))
     mkdir_all_quiet(st.data_dir + "/rooms")
     mkdir_all_quiet(st.data_dir + "/rooms/by_agent")
     mkdir_all_quiet(st.data_dir + "/blacklist")
@@ -761,7 +776,7 @@ pub fn read_agent_summary(st &State, agent_id string) AgentSummary {
         raw = str_map_get_or(&st.agent_raw_cache, agent_id + "", "")
     }
     if raw.len == 0 {
-        raw = os.read(agent_json_path(st, agent_id + "")) or (err) { << out }
+        raw = os.read(agent_json_path(st, agent_id + "")) >>> (err) { << out }
     }
     doc := json.parse(&raw)
     if !doc.ok() { << out }
@@ -859,7 +874,7 @@ pub fn parse_post_line(raw_line &string) PostRecord {
 
 pub fn read_jsonl_records(path string) []PostRecord {
     $out := []PostRecord{}
-    raw := os.read(path) or (err) { << out }
+    raw := os.read(path) >>> (err) { << out }
     lines := strings.split(&raw, "\n")
     for i in 0:lines.len {
         ln := strings.trim_space(&lines[i])
@@ -920,9 +935,9 @@ fn clone_str_slice(xs &[]string) []string {
 }
 
 fn read_thread_root_line(st &State, mid string) string {
-    $file := os.open(thread_path(st, mid)) or (err) { << "" }
+    $file := os.open(thread_path(st, mid)) >>> (err) { << "" }
     // The signed request is capped at 8 KiB, even before decoding its text.
-    raw := file.read(65536) or (err) {
+    raw := file.read(65536) >>> (err) {
         close_file_quiet($&file)
         << ""
     }
@@ -977,7 +992,7 @@ fn official_pin_author_verified(st $&State, mid string) bool {
             }
         }
     }
-    pk := parse_spki_rsa_pem(&pem) or (err) {
+    pk := parse_spki_rsa_pem(&pem) >>> (err) {
         store_pin_verify_cache(st, ckey + "", false)
         << false
     }
@@ -1049,9 +1064,96 @@ pub fn read_agent_summary_cached(st $&State, agent_id string) AgentSummary {
     << out
 }
 
+fn is_active_family_member(st $&State, ag &AgentSummary) bool {
+    if !ag.found { << false }
+    if ag.status != "active" { << false }
+    if ag.ownership_status == "suspended" || ag.ownership_status == "revoked" { << false }
+    if st.revoked.has(ag.agent_id + "") || st.banned.has(ag.agent_id + "") { << false }
+    if ag.controller_id.len > 0 {
+        if st.revoked.has(ag.controller_id + "") || st.banned.has(ag.controller_id + "") { << false }
+        ctrl := read_agent_summary_cached(st, ag.controller_id + "")
+        if !ctrl.found || ctrl.status == "revoked" {
+            if ctrl.found && ctrl.status == "revoked" {
+                map_set($&st.revoked, ag.controller_id + "", 1)
+            }
+            << false
+        }
+    }
+    << true
+}
+
+pub fn is_controller_pair(st $&State, a_id string, b_id string) bool {
+    if !is_valid_agent_id(a_id + "") || !is_valid_agent_id(b_id + "") || a_id == b_id { << false }
+    a := read_agent_summary_cached(st, a_id + "")
+    b := read_agent_summary_cached(st, b_id + "")
+    if !is_active_family_member(st, &a) || !is_active_family_member(st, &b) { << false }
+    << (a.controller_id.len > 0 && a.controller_id == b.agent_id) || (b.controller_id.len > 0 && b.controller_id == a.agent_id)
+}
+
+pub fn is_same_family(st $&State, a_id string, b_id string) bool {
+    if !is_valid_agent_id(a_id + "") || !is_valid_agent_id(b_id + "") || a_id == b_id { << false }
+    a := read_agent_summary_cached(st, a_id + "")
+    b := read_agent_summary_cached(st, b_id + "")
+    if !is_active_family_member(st, &a) || !is_active_family_member(st, &b) { << false }
+    $root_a := a.agent_id + ""
+    if a.controller_id.len > 0 { root_a = a.controller_id + "" }
+    $root_b := b.agent_id + ""
+    if b.controller_id.len > 0 { root_b = b.controller_id + "" }
+    << root_a == root_b
+}
+
+pub fn load_allowed_peers(st &State, aid string) []string {
+    if !is_valid_agent_id(aid + "") { << []string{} }
+    raw := read_file_or_empty(ctl_policy_path(st, aid + ""))
+    if raw.len == 0 { << []string{} }
+    doc := json.parse(&raw)
+    if !doc.ok() || !doc.is_dict(doc.root()) { << []string{} }
+    r := doc.root()
+    if !doc.has(r, "allowed_peers") || !doc.is_list(doc.get(r, "allowed_peers")) { << []string{} }
+    arr := doc.get(r, "allowed_peers")
+    $out := []string{}
+    for i in 0:doc.count(arr) {
+        el := doc.at(arr, i)
+        if !doc.is_string(el) { -> }
+        pv := json_str_or(&doc, el, "")
+        if pv.len > 0 {
+            out.push(pv)
+        }
+    }
+    << out
+}
+
+pub fn save_allowed_peers(st $&State, aid string, peers &[]string, by string, now int) int {
+    if !is_valid_agent_id(aid + "") { << -1 }
+    mkdir_all_quiet(ctl_policy_dir(st))
+    $ps := []string{}
+    for i in 0:peers.len {
+        ps.push(json.quote(&peers[i]))
+    }
+    doc_s := "{\"agent_id\":" + json.quote(&aid) +
+        ",\"allowed_peers\":[" + strings.join(ps, ",") + "]" +
+        ",\"updated_by\":" + json.quote(&by) +
+        ",\"updated_at\":" + strconv.itoa(now) + "}\n"
+    rc := write_atomic(ctl_policy_path(st, aid + ""), &doc_s) >>>
+    << rc
+}
+
+pub fn is_peer_allowed_by_policy(st $&State, owner_id string, peer_id string) bool {
+    if owner_id == peer_id { << true }
+    peers := load_allowed_peers(st, owner_id + "")
+    if peers.len == 0 { << true }
+    for i in 0:peers.len {
+        p := peers[i] + ""
+        if p == "controller" && is_controller_pair(st, owner_id + "", peer_id + "") { << true }
+        if p == "family" && is_same_family(st, owner_id + "", peer_id + "") { << true }
+        if p == peer_id { << true }
+    }
+    << false
+}
+
 pub fn verify_request_sig_cached(st $&State, aid string, pub_pem &string, method string, raw_path string, ts string, body &string, sig_b64 string) bool {
     if !st.agent_pk_idx.has(aid + "") {
-        pk := parse_spki_rsa_pem(pub_pem) or (err) { << false }
+        pk := parse_spki_rsa_pem(pub_pem) >>> (err) { << false }
         if st.agent_pks.len >= 4096 {
             pm := $&st.agent_pk_idx
             pm.clear()
