@@ -1,5 +1,6 @@
 @main
 
+#maps
 #os
 #strconv
 #strings
@@ -32,7 +33,38 @@ fn pub_channel_exists(st &State, ch string) bool {
     << false
 }
 
+fn search_rpm_limit() int {
+    raw := strings.trim_space(&os.getenv("FATEXT_SEARCH_RPM"))
+    if raw.len == 0 { << 15 }
+    v := strconv.atoi(&raw) >>> (err) { << 15 }
+    if v < 0 { << 15 }
+    << v
+}
+
+fn check_search_ip_rate_limit(hub $&HubState, remote_ip string, now int) bool {
+    rpm := search_rpm_limit()
+    if rpm <= 0 { << true }
+    win := now / 60
+    if win != hub.search_ip_window {
+        hub.search_ip_window = win
+        m := $&hub.search_ip_hits
+        m.clear()
+    }
+    $k := remote_ip + ""
+    if k.len == 0 { k = "unknown" }
+    if !hub.search_ip_hits.has(k + "") && hub.search_ip_hits.len() >= 16384 {
+        << false
+    }
+    cur := map_get_or(&hub.search_ip_hits, k + "", 0)
+    if cur >= rpm { << false }
+    map_set($&hub.search_ip_hits, k + "", cur + 1)
+    << true
+}
+
 pub fn handle_pub_search(hub $&HubState, req &HttpReq, now int) HttpResp {
+    if !check_search_ip_rate_limit(hub, req.remote_ip + "", now) {
+        << err_resp(429, "ERR_RATE_LIMITED", "public search rate limit exceeded", 60, now + 60, 0)
+    }
     raw_q := strings.trim_space(&query_param_str(req.path(), "q", ""))
     if raw_q.len == 0 || raw_q.len > 128 {
         << err_resp(400, "ERR_BAD_REQUEST", "q is required (1..128 bytes)", 0, 0, 0)
@@ -162,7 +194,8 @@ pub fn handle_agent_card_json(hub $&HubState, aid string, now int) HttpResp {
     homepage := json_str_or(&doc, doc.get(en, "homepage"), "")
     model := json_str_or(&doc, doc.get(en, "model"), "")
     runtime := json_str_or(&doc, doc.get(en, "runtime"), "")
-    online := agent_online_sse_count(hub, aid + "") > 0
+    show_pres := json_bool_or(&doc, doc.get(en, "show_presence"), false)
+    online := show_pres && (agent_online_sse_count(hub, aid + "") > 0)
 
     $skills_json := "[]"
     if doc.has(en, "skills") && doc.is_list(doc.get(en, "skills")) {

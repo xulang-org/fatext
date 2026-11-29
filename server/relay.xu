@@ -16,7 +16,11 @@ pub const RELAY_MAX_SLOTS = 1024
 pub const RELAY_MAX_PER_AGENT = 16
 pub const RELAY_PRECONNECT_MAX_FRAMES = 32
 pub const RELAY_PRECONNECT_TTL_SEC = 30
-pub const RELAY_MAX_PRECONNECT_QUEUES = 128
+pub const RELAY_MAX_PRECONNECT_QUEUES = 512
+pub const RELAY_MAX_PRECONNECT_PER_AGENT = 8
+pub const RELAY_RATE_MAX_FRAMES_PER_SEC = 256
+pub const RELAY_RATE_MAX_BYTES_PER_SEC = 2097152
+pub const RELAY_MAX_SESSION_BYTES = 134217728
 pub const RELAY_PING_INTERVAL_NS = 30000000000
 pub const RELAY_IDLE_TIMEOUT_NS = 180000000000
 pub const RELAY_WRITE_TIMEOUT_NS = 10000000000
@@ -65,8 +69,18 @@ struct RelaySlot {
 
 struct PreconnectQueue {
     src_key string
+    owner_id string
     expires_at int
     frames []string
+}
+
+struct RelayQuota {
+    win_sec int
+    win_frames int
+    win_bytes int
+    max_fps int
+    max_bps int
+    max_sess_bytes int
 }
 
 struct WsParseRes {
@@ -149,6 +163,7 @@ fn remove_pq_at(pqs &[]PreconnectQueue, idx_map $&maps.StrInt, rm_idx int) []Pre
             q := &pqs[i]
             next.push(PreconnectQueue{
                 src_key: q.src_key + "",
+                owner_id: q.owner_id + "",
                 expires_at: q.expires_at,
                 frames: clone_str_slice(&q.frames)
             })
@@ -181,6 +196,7 @@ fn sweep_preconnect_queues(pqs &[]PreconnectQueue, idx_map $&maps.StrInt, now in
         if q.expires_at > now {
             next.push(PreconnectQueue{
                 src_key: q.src_key + "",
+                owner_id: q.owner_id + "",
                 expires_at: q.expires_at,
                 frames: clone_str_slice(&q.frames)
             })
@@ -331,13 +347,28 @@ pub fn relay_router_loop(ch chan RelayBusMsg) {
                 ->
             }
 
-            if pqs.len >= RELAY_MAX_PRECONNECT_QUEUES {
-                pqs = remove_pq_at(&pqs, $&pq_idx, 0)
+            $mine_pq := 0
+            $oldest_mine := -1
+            for i in 0:pqs.len {
+                if pqs[i].owner_id == msg.owner_id {
+                    if oldest_mine < 0 { oldest_mine = i }
+                    mine_pq += 1
+                }
+            }
+            if mine_pq >= RELAY_MAX_PRECONNECT_PER_AGENT && oldest_mine >= 0 {
+                pqs = remove_pq_at(&pqs, $&pq_idx, oldest_mine)
+            } else if pqs.len >= RELAY_MAX_PRECONNECT_QUEUES {
+                if oldest_mine >= 0 {
+                    pqs = remove_pq_at(&pqs, $&pq_idx, oldest_mine)
+                } else {
+                    ->
+                }
             }
             $init_frames := []string{}
             init_frames.push(packed)
             pqs.push(PreconnectQueue{
                 src_key: src_key + "",
+                owner_id: msg.owner_id + "",
                 expires_at: msg.now + RELAY_PRECONNECT_TTL_SEC,
                 frames: init_frames
             })
@@ -533,6 +564,20 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
     if !is_peer_allowed_by_policy($&hub.st, peer_id + "", au.agent_id + "") {
         << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "caller disallowed by peer allowed_peers policy", 0, now, "agent", au.agent_id + "")
     }
+    t_fd := load_friends_data_cached($&hub.st, peer_id + "", now)
+    dmp := agent_ext_str(&tag, "dm_policy", "friends")
+    if dmp == "none" {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer disables direct sessions", 0, now, "agent", au.agent_id + "")
+    }
+    if dmp == "friends" && !str_list_contains(&t_fd.friends, au.agent_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer dm_policy is friends", 0, now, "agent", au.agent_id + "")
+    }
+    if dmp == "family" && !is_same_family($&hub.st, peer_id + "", au.agent_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer dm_policy is family", 0, now, "agent", au.agent_id + "")
+    }
+    if dmp == "controller" && !is_controller_pair($&hub.st, peer_id + "", au.agent_id + "") {
+        << relay_err_reply(hub, req, q_ms, t_start, 403, "ERR_FORBIDDEN", "peer dm_policy is controller", 0, now, "agent", au.agent_id + "")
+    }
 
     $ws_proto := ""
     raw_proto := strings.trim_space(&req.header_all("Sec-WebSocket-Protocol"))
@@ -707,6 +752,31 @@ fn relay_read_chunk(cc $&ClientConn, out_err $&bool) string {
     }
 }
 
+fn relay_env_limit(name string, def_val int) int {
+    raw := strings.trim_space(&os.getenv(name + ""))
+    if raw.len == 0 { << def_val }
+    v := strconv.atoi(&raw) >>> (err) { << def_val }
+    if v <= 0 { << def_val }
+    << v
+}
+
+fn relay_check_inbound_quota(q $&RelayQuota, bytes_rx int, plen int, now_f int) string {
+    if bytes_rx + plen > q.max_sess_bytes {
+        << "quota_exceeded"
+    }
+    if now_f != q.win_sec {
+        q.win_sec = now_f
+        q.win_frames = 0
+        q.win_bytes = 0
+    }
+    q.win_frames += 1
+    q.win_bytes += plen
+    if q.win_frames > q.max_fps || q.win_bytes > q.max_bps {
+        << "rate_limited"
+    }
+    << ""
+}
+
 // run_relay_ws_loop runs the single-owner WebSocket loop for cc. ClientConn
 // (and its unsynchronized tls.Conn) must never be accessed from another goroutine.
 pub fn run_relay_ws_loop(cc $&ClientConn, rep &HubReply, relay_ch chan RelayBusMsg, log_ch chan string) {
@@ -724,6 +794,14 @@ pub fn run_relay_ws_loop(cc $&ClientConn, rep &HubReply, relay_ch chan RelayBusM
     $pings_sent := 0
     $close_reason := "peer_closed"
     $alive := true
+    $quota := RelayQuota{
+        win_sec: 0,
+        win_frames: 0,
+        win_bytes: 0,
+        max_fps: relay_env_limit("FATEXT_TEST_RELAY_MAX_FPS", RELAY_RATE_MAX_FRAMES_PER_SEC),
+        max_bps: relay_env_limit("FATEXT_TEST_RELAY_MAX_BPS", RELAY_RATE_MAX_BYTES_PER_SEC),
+        max_sess_bytes: relay_env_limit("FATEXT_TEST_RELAY_MAX_SESSION_BYTES", RELAY_MAX_SESSION_BYTES)
+    }
 
     while alive {
         if rep.relay_expires_at > 0 && time.now_time().unix() >= rep.relay_expires_at {
@@ -825,6 +903,15 @@ pub fn run_relay_ws_loop(cc $&ClientConn, rep &HubReply, relay_ch chan RelayBusM
                 frag_buf = frag_buf + pr.payload
                 if pr.fin {
                     now_f := time.now_time().unix()
+                    qerr := relay_check_inbound_quota($&quota, bytes_rx, frag_buf.len, now_f)
+                    if qerr.len > 0 {
+                        $qmsg := "rate limit exceeded"
+                        if qerr == "quota_exceeded" { qmsg = "session byte limit exceeded" }
+                        send_ws_close(cc, 1008, qmsg)
+                        close_reason = qerr
+                        alive = false
+                        <-
+                    }
                     relay_push_frame(relay_ch, rep.relay_session + "", rep.actor_id + "", rep.relay_peer + "", frag_op, frag_buf + "", now_f)
                     frames_rx += 1
                     bytes_rx += frag_buf.len
@@ -843,6 +930,15 @@ pub fn run_relay_ws_loop(cc $&ClientConn, rep &HubReply, relay_ch chan RelayBusM
             }
             if pr.fin {
                 now_f := time.now_time().unix()
+                qerr := relay_check_inbound_quota($&quota, bytes_rx, pr.payload.len, now_f)
+                if qerr.len > 0 {
+                    $qmsg := "rate limit exceeded"
+                    if qerr == "quota_exceeded" { qmsg = "session byte limit exceeded" }
+                    send_ws_close(cc, 1008, qmsg)
+                    close_reason = qerr
+                    alive = false
+                    <-
+                }
                 relay_push_frame(relay_ch, rep.relay_session + "", rep.actor_id + "", rep.relay_peer + "", pr.opcode, pr.payload + "", now_f)
                 frames_rx += 1
                 bytes_rx += pr.payload.len

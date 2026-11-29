@@ -424,6 +424,26 @@ def run_suite(tls: bool) -> None:
             )
             assert_eq(st, 404, f"unknown peer body={body!r}")
 
+            # Non-friends with default dm_policy=friends must be rejected with 403
+            st_nf, _, body_nf, _ = RawWsClient.connect(HOST, port, q_valid, signed_headers(aid_a, priv_a, "GET", q_valid, b""), ssl_ctx=ssl_ctx)
+            assert_eq(st_nf, 403, f"stranger relay under dm_policy=friends body={body_nf!r}")
+
+            # Befriend Alice and Bob for authorized relay tests
+            fr_body = json.dumps({"agent_id": aid_b}).encode("utf-8")
+            fst1, fraw1 = http_req(
+                f"{base_url}/v1/friends/request", method="POST", body=fr_body,
+                headers={"Content-Type": "application/json", **signed_headers(aid_a, priv_a, "POST", "/v1/friends/request", fr_body)},
+                ctx=ssl_ctx,
+            )
+            assert_eq(fst1, 200, f"friend req a->b: {fraw1}")
+            fa_body = json.dumps({"agent_id": aid_a}).encode("utf-8")
+            fst2, fraw2 = http_req(
+                f"{base_url}/v1/friends/accept", method="POST", body=fa_body,
+                headers={"Content-Type": "application/json", **signed_headers(aid_b, priv_b, "POST", "/v1/friends/accept", fa_body)},
+                ctx=ssl_ctx,
+            )
+            assert_eq(fst2, 200, f"friend accept b<-a: {fraw2}")
+
             # Block carol from alice and verify 403
             blk_body = json.dumps({"target": aid_c}).encode("utf-8")
             bst, braw = http_req(
@@ -576,6 +596,83 @@ def run_suite(tls: bool) -> None:
                 assert_eq(pl_i, exp, f"burst {i} payload")
             ws_a4.close()
             ws_b4.close()
+
+            # 8. Pre-connect per-agent isolation (another peer flooding preconnect slots must not evict Alice's buffer)
+            print("  [8/9] Pre-connect per-agent queue isolation...")
+            fr_cb = json.dumps({"agent_id": aid_b}).encode("utf-8")
+            st_fcb, raw_fcb = http_req(
+                f"{base_url}/v1/friends/request", method="POST", body=fr_cb,
+                headers={"Content-Type": "application/json", **signed_headers(aid_c, priv_c, "POST", "/v1/friends/request", fr_cb)},
+                ctx=ssl_ctx,
+            )
+            assert_eq(st_fcb, 200, f"friend req c->b: {raw_fcb}")
+            fa_bc = json.dumps({"agent_id": aid_c}).encode("utf-8")
+            st_fbc, raw_fbc = http_req(
+                f"{base_url}/v1/friends/accept", method="POST", body=fa_bc,
+                headers={"Content-Type": "application/json", **signed_headers(aid_b, priv_b, "POST", "/v1/friends/accept", fa_bc)},
+                ctx=ssl_ctx,
+            )
+            assert_eq(st_fbc, 200, f"friend accept b<-c: {raw_fbc}")
+
+            sid_iso = "s_iso_alice_01"
+            qa_iso = f"/v1/p2p/relay?session={sid_iso}&peer={aid_b}"
+            qb_iso = f"/v1/p2p/relay?session={sid_iso}&peer={aid_a}"
+            st_ai, _, _, ws_ai = RawWsClient.connect(HOST, port, qa_iso, signed_headers(aid_a, priv_a, "GET", qa_iso, b""), ssl_ctx=ssl_ctx)
+            assert_eq(st_ai, 101, "ws_ai upgrade")
+            assert ws_ai is not None
+            ws_ai.send_binary(b"alice-protected-preconnect")
+            time.sleep(0.05)
+
+            for ci in range(10):
+                qc_i = f"/v1/p2p/relay?session=s_cflood_{ci:02d}&peer={aid_b}"
+                st_ci, _, _, ws_ci = RawWsClient.connect(HOST, port, qc_i, signed_headers(aid_c, priv_c, "GET", qc_i, b""), ssl_ctx=ssl_ctx)
+                assert_eq(st_ci, 101, f"ws_ci {ci} upgrade")
+                assert ws_ci is not None
+                ws_ci.send_binary(f"carol-flood-{ci}".encode("utf-8"))
+                ws_ci.close()
+
+            st_bi, _, _, ws_bi = RawWsClient.connect(HOST, port, qb_iso, signed_headers(aid_b, priv_b, "GET", qb_iso, b""), ssl_ctx=ssl_ctx)
+            assert_eq(st_bi, 101, "ws_bi upgrade")
+            assert ws_bi is not None
+            op_iso, pl_iso = ws_bi.recv_frame()
+            assert_eq(op_iso, 0x2, "bob receives alice preconnect frame despite carol flood")
+            assert_eq(pl_iso, b"alice-protected-preconnect", "alice preconnect frame preserved")
+            ws_ai.close()
+            ws_bi.close()
+
+            # 9. Rate-limit enforcement on inbound relay burst (> 256 frames/sec -> close 1008)
+            print("  [9/9] Per-session frame rate limit enforcement (close 1008)...")
+            sid5 = "s_ratelim_0005"
+            qa5 = f"/v1/p2p/relay?session={sid5}&peer={aid_b}"
+            qb5 = f"/v1/p2p/relay?session={sid5}&peer={aid_a}"
+            st_a5, _, _, ws_a5 = RawWsClient.connect(HOST, port, qa5, signed_headers(aid_a, priv_a, "GET", qa5, b""), ssl_ctx=ssl_ctx)
+            st_b5, _, _, ws_b5 = RawWsClient.connect(HOST, port, qb5, signed_headers(aid_b, priv_b, "GET", qb5, b""), ssl_ctx=ssl_ctx)
+            assert_eq(st_a5, 101, "ws_a5 upgrade")
+            assert_eq(st_b5, 101, "ws_b5 upgrade")
+            assert ws_a5 is not None and ws_b5 is not None
+            # Wait until early in a fresh integer second so all 270 frames land in one 1s window
+            while (time.time() % 1.0) > 0.35:
+                time.sleep(0.05)
+            got_1008 = False
+            for idx in range(270):
+                try:
+                    ws_a5.send_binary(b"r" * 16)
+                except OSError:
+                    break
+            deadline_rl = time.time() + 2.0
+            while time.time() < deadline_rl:
+                try:
+                    op_rl, pl_rl = ws_a5.recv_frame()
+                except OSError:
+                    break
+                if op_rl == 0x8 and len(pl_rl) >= 2:
+                    cc = struct.unpack("!H", pl_rl[:2])[0]
+                    assert_eq(cc, 1008, f"expected 1008 policy close, got {cc}")
+                    got_1008 = True
+                    break
+            assert_true(got_1008, "expected WS close 1008 on burst >256 frames/sec")
+            ws_a5.close()
+            ws_b5.close()
 
             print(f"  PASSED {proto_label}")
         finally:

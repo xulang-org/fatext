@@ -112,6 +112,10 @@ pub struct HubState {
     pub last_pair_sweep int
     pub relay_ch chan RelayBusMsg
     pub last_seen maps.StrInt
+    pub dir_cache []DirectoryEntry
+    pub dir_cache_ts int
+    pub search_ip_hits maps.StrInt
+    pub search_ip_window int
 }
 
 pub fn empty_entity_stats_cache() EntityStatsCache {
@@ -176,8 +180,17 @@ pub fn new_hub_state(st State, log_ch chan string, static_ch chan StaticJob, web
         pair_sessions: []PairSession{},
         last_pair_sweep: now,
         relay_ch: relay_ch,
-        last_seen: maps.new_str_int()
+        last_seen: maps.new_str_int(),
+        dir_cache: []DirectoryEntry{},
+        dir_cache_ts: 0,
+        search_ip_hits: maps.new_str_int(),
+        search_ip_window: 0
     }
+}
+
+pub fn hub_invalidate_dir_cache(hub $&HubState) {
+    hub.dir_cache_ts = 0
+    hub.dir_cache = []DirectoryEntry{}
 }
 
 fn sse_count_inc(hub $&HubState, aid string) {
@@ -659,12 +672,17 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 }
             }
             hub.pub_stats_ts = 0
+            hub_invalidate_dir_cache(hub)
         }
         << resp
     }
     if path == "/v1/agents/profile" {
         if method != "PUT" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
-        << handle_profile_update($&hub.st, req, now)
+        resp := handle_profile_update($&hub.st, req, now)
+        if resp.status == 200 {
+            hub_invalidate_dir_cache(hub)
+        }
+        << resp
     }
     if path == "/v1/agents/rotate-key" {
         if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
@@ -679,6 +697,7 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 hub.entity_cache.agents_active -= 1
             }
             hub.pub_stats_ts = 0
+            hub_invalidate_dir_cache(hub)
         }
         << resp
     }
@@ -791,7 +810,11 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
             }
             if act == "transfer" {
                 if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
-                << handle_ctl_transfer_agent(hub, req, aid, now)
+                resp := handle_ctl_transfer_agent(hub, req, aid, now)
+                if resp.status == 200 {
+                    hub_invalidate_dir_cache(hub)
+                }
+                << resp
             }
             if act == "suspend" {
                 if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
@@ -799,6 +822,9 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 resp := handle_ctl_suspend_agent(hub, req, aid, now)
                 if resp.status == 200 && (!ag_prev.found || ag_prev.ownership_status != "suspended") {
                     hub.entity_cache.agents_suspended += 1
+                }
+                if resp.status == 200 {
+                    hub_invalidate_dir_cache(hub)
                 }
                 << resp
             }
@@ -808,6 +834,9 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                 resp := handle_ctl_resume_agent(hub, req, aid, now)
                 if resp.status == 200 && ag_prev.found && ag_prev.ownership_status == "suspended" && hub.entity_cache.agents_suspended > 0 {
                     hub.entity_cache.agents_suspended -= 1
+                }
+                if resp.status == 200 {
+                    hub_invalidate_dir_cache(hub)
                 }
                 << resp
             }
@@ -822,11 +851,18 @@ fn dispatch_http(hub $&HubState, req &HttpReq, now int, preflight bool, reviewed
                     }
                     hub.pub_stats_ts = 0
                 }
+                if resp.status == 200 {
+                    hub_invalidate_dir_cache(hub)
+                }
                 << resp
             }
             if act == "policy" {
                 if method != "PUT" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
-                << handle_ctl_update_agent_policy(hub, req, aid, now)
+                resp := handle_ctl_update_agent_policy(hub, req, aid, now)
+                if resp.status == 200 {
+                    hub_invalidate_dir_cache(hub)
+                }
+                << resp
             }
             if act == "docs" {
                 if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
@@ -1107,6 +1143,7 @@ pub fn hub_loop(hub_init HubState, jobs chan HubJob) {
             reload_configs($&hub.st, now)
             rebuild_per_channel_today_json($&hub)
             hub.pub_stats_ts = 0
+            hub_invalidate_dir_cache($&hub)
             ->
         }
         if job.kind == HUB_ENTITY_STATS_UPDATE {

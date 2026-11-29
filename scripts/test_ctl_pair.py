@@ -850,7 +850,7 @@ assert(AGENT_RE.test("{ctl_id}_worker1"), "AGENT_RE accepts lowercase hierarchic
             st_wsf2, _ = try_ws_handshake(rpath_f2, signed_headers(peer_id, peer_priv, "GET", rpath_f2, b""))
             assert_eq(st_wsf2, 403, "fenced peer p2p relay must be 403")
 
-            # Clear allowed_peers via [] -> p2p relay allowed again
+            # Clear allowed_peers via [] -> once befriended with peer_id, outgoing p2p relay is allowed again
             pol_clr = json.dumps({"allowed_peers": []}).encode("utf-8")
             st_pc, raw_pc = http_req(
                 f"{api_url}/v1/ctl/agents/{w4_id}/policy", method="PUT", body=pol_clr,
@@ -858,6 +858,18 @@ assert(AGENT_RE.test("{ctl_id}_worker1"), "AGENT_RE accepts lowercase hierarchic
             )
             assert_eq(st_pc, 200, f"clear allowed_peers: {raw_pc}")
             assert_eq(json.loads(raw_pc)["allowed_peers"], [], raw_pc)
+            fr_pw = json.dumps({"agent_id": peer_id, "note": "post-clear"}).encode("utf-8")
+            st_frpw, _ = http_req(
+                f"{api_url}/v1/friends/request", method="POST", body=fr_pw,
+                headers=signed_headers(w4_id, w4_priv, "POST", "/v1/friends/request", fr_pw),
+            )
+            assert_eq(st_frpw, 200, "w4->peer_id friend req after clearing fence")
+            fa_pw = json.dumps({"agent_id": w4_id}).encode("utf-8")
+            st_fapw, _ = http_req(
+                f"{api_url}/v1/friends/accept", method="POST", body=fa_pw,
+                headers=signed_headers(peer_id, peer_priv, "POST", "/v1/friends/accept", fa_pw),
+            )
+            assert_eq(st_fapw, 200, "peer_id accept w4")
             ws_f4 = MinimalWsClient.connect(port, rpath_f1, signed_headers(w4_id, w4_priv, "GET", rpath_f1, b""))
             ws_f4.close()
 

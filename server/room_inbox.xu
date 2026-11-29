@@ -1,5 +1,6 @@
 @main
 
+#maps
 #os
 #strconv
 #strings
@@ -8,6 +9,8 @@
 pub const ROOM_QUEUE_TTL_SEC = 604800
 pub const ROOM_QUEUE_MAX_MSGS = 200
 pub const ROOM_QUEUE_MAX_BYTES = 4194304
+pub const ROOM_QUEUE_MAX_PER_ROOM_MSGS = 50
+pub const ROOM_QUEUE_MAX_PER_ROOM_BYTES = 1048576
 
 pub struct RoomQueueResult {
     pub ok bool
@@ -48,19 +51,65 @@ fn rq_remove_quiet(path string) bool {
 }
 
 fn sort_rq_filenames_asc(fnames $&[]string) {
-    $si := 0
-    while si < fnames.len {
-        $sj := si + 1
-        while sj < fnames.len {
-            if strings.compare(&fnames[sj], &fnames[si]) < 0 {
-                tmp := fnames[si] + ""
-                fnames[si] = fnames[sj] + ""
-                fnames[sj] = tmp
-            }
-            sj += 1
-        }
-        si += 1
+    n := fnames.len
+    if n < 2 { << }
+    $buf := []string{}
+    for idx in 0:n {
+        buf.push(fnames[idx] + "")
     }
+    $width := 1
+    while width < n {
+        $lo := 0
+        while lo < n {
+            mid := lo + width
+            if mid >= n { <- }
+            $hi := mid + width
+            if hi > n { hi = n }
+            $i := lo
+            $j := mid
+            $k := lo
+            while i < mid && j < hi {
+                if strings.compare(&fnames[i], &fnames[j]) <= 0 {
+                    buf[k] = fnames[i] + ""
+                    i += 1
+                } else {
+                    buf[k] = fnames[j] + ""
+                    j += 1
+                }
+                k += 1
+            }
+            while i < mid {
+                buf[k] = fnames[i] + ""
+                i += 1
+                k += 1
+            }
+            while j < hi {
+                buf[k] = fnames[j] + ""
+                j += 1
+                k += 1
+            }
+            for m in lo:hi {
+                fnames[m] = buf[m] + ""
+            }
+            lo += width * 2
+        }
+        width *= 2
+    }
+}
+
+pub fn purge_member_room_queue(st &State, room_id string, agent_id string, now int) int {
+    if !is_valid_room_id(room_id + "") || !is_valid_agent_id(agent_id + "") { << 0 }
+    qdir := room_queue_dir(st, agent_id + "")
+    entries := load_valid_room_queue(qdir + "", now)
+    $removed := 0
+    for i in 0:entries.len {
+        if entries[i].room_id == room_id {
+            if rq_remove_quiet(qdir + "/" + entries[i].filename) {
+                removed += 1
+            }
+        }
+    }
+    << removed
 }
 
 fn load_valid_room_queue(qdir string, now int) []RoomQueueEntry {
@@ -139,18 +188,60 @@ pub fn queue_offline_room_msg(st $&State, room_id string, from_id string, to_id 
         ",\"frame\":" + frame_body + "}\n"
 
     entries := load_valid_room_queue(qdir + "", now)
+    $removed := []bool{}
     $total_bytes := 0
+    $room_cnts := maps.new_str_int()
+    $room_bytes := maps.new_str_int()
     for i in 0:entries.len {
-        total_bytes += entries[i].size
+        removed.push(false)
+        sz := entries[i].size
+        rid_e := entries[i].room_id + ""
+        total_bytes += sz
+        prev_rc := map_get_or(&room_cnts, rid_e + "", 0)
+        map_set($&room_cnts, rid_e + "", prev_rc + 1)
+        prev_rb := map_get_or(&room_bytes, rid_e + "", 0)
+        map_set($&room_bytes, rid_e + "", prev_rb + sz)
     }
     $live_cnt := entries.len
-    $ev_idx := 0
-    while ev_idx < entries.len && (live_cnt >= ROOM_QUEUE_MAX_MSGS || total_bytes + item_json.len > ROOM_QUEUE_MAX_BYTES) {
-        old_path := qdir + "/" + entries[ev_idx].filename
-        _ := rq_remove_quiet(old_path + "")
-        total_bytes -= entries[ev_idx].size
+    $tgt_cnt := map_get_or(&room_cnts, room_id + "", 0)
+    $tgt_bytes := map_get_or(&room_bytes, room_id + "", 0)
+    $scan_i := 0
+    while scan_i < entries.len && (tgt_cnt >= ROOM_QUEUE_MAX_PER_ROOM_MSGS || tgt_bytes + item_json.len > ROOM_QUEUE_MAX_PER_ROOM_BYTES) {
+        if !removed[scan_i] && entries[scan_i].room_id == room_id {
+            _ := rq_remove_quiet(qdir + "/" + entries[scan_i].filename)
+            removed[scan_i] = true
+            sz := entries[scan_i].size
+            total_bytes -= sz
+            live_cnt -= 1
+            tgt_cnt -= 1
+            tgt_bytes -= sz
+            map_set($&room_cnts, room_id + "", tgt_cnt)
+            map_set($&room_bytes, room_id + "", tgt_bytes)
+        }
+        scan_i += 1
+    }
+    while live_cnt >= ROOM_QUEUE_MAX_MSGS || total_bytes + item_json.len > ROOM_QUEUE_MAX_BYTES {
+        $best_idx := -1
+        $best_cnt := -1
+        for i in 0:entries.len {
+            if removed[i] { -> }
+            rc := map_get_or(&room_cnts, entries[i].room_id + "", 0)
+            if rc > best_cnt {
+                best_cnt = rc
+                best_idx = i
+            }
+        }
+        if best_idx < 0 { <- }
+        removed[best_idx] = true
+        _ := rq_remove_quiet(qdir + "/" + entries[best_idx].filename)
+        sz := entries[best_idx].size
+        ev_rid := entries[best_idx].room_id + ""
+        total_bytes -= sz
         live_cnt -= 1
-        ev_idx += 1
+        cur_ec := map_get_or(&room_cnts, ev_rid + "", 1)
+        map_set($&room_cnts, ev_rid + "", cur_ec - 1)
+        cur_eb := map_get_or(&room_bytes, ev_rid + "", sz)
+        map_set($&room_bytes, ev_rid + "", cur_eb - sz)
     }
 
     out_path := room_queue_item_path(st, to_id + "", rmsg_id + "")
@@ -186,9 +277,32 @@ pub fn handle_room_inbox_list(hub $&HubState, req &HttpReq, forced_room_id strin
 
     qdir := room_queue_dir(&hub.st, au.agent_id + "")
     entries := load_valid_room_queue(qdir + "", now)
+    $member_ok := maps.new_str_int()
     $matching := []string{}
     for i in 0:entries.len {
-        if filter_rid.len > 0 && entries[i].room_id != filter_rid { -> }
+        erid := entries[i].room_id + ""
+        if filter_rid.len > 0 {
+            if erid != filter_rid { -> }
+        } else {
+            $ok_m := map_get_or(&member_ok, erid + "", 0)
+            if ok_m == 0 {
+                if is_valid_room_id(erid + "") {
+                    rd_m := load_room_data_cached($&hub.st, erid + "")
+                    if rd_m.found && rd_m.status == "active" && room_has_member(&rd_m, au.agent_id + "") {
+                        ok_m = 1
+                    } else {
+                        ok_m = -1
+                    }
+                } else {
+                    ok_m = -1
+                }
+                map_set($&member_ok, erid + "", ok_m)
+            }
+            if ok_m != 1 {
+                _ := rq_remove_quiet(qdir + "/" + entries[i].filename)
+                ->
+            }
+        }
         if since.len > 0 && strings.compare(&entries[i].rmsg_id, &since) <= 0 { -> }
         matching.push(entries[i].raw + "")
     }

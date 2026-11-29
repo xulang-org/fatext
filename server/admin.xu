@@ -713,6 +713,7 @@ fn rewrite_banned_agents(hub $&HubState, aid string, add_entry bool, reason stri
     reload_configs($&hub.st, now)
     invalidate_agent_cache($&hub.st, aid + "")
     hub.entity_cache.ts = 0
+    hub_invalidate_dir_cache(hub)
     << 0
 }
 
@@ -1246,6 +1247,7 @@ fn handle_admin_reload(hub $&HubState, req &HttpReq, now int) HttpResp {
     hub.st.home_cache_ts = 0
     clear_all_state_caches($&hub.st)
     hub.pub_stats_ts = 0
+    hub_invalidate_dir_cache(hub)
     $tls_reloaded_s := "false"
     if hub.tls_cert_path.len > 0 && hub.tls_key_path.len > 0 {
         c_pem := os.read(hub.tls_cert_path + "") >>> (err) {

@@ -47,18 +47,49 @@ fn dm_remove_quiet(path string) bool {
 }
 
 fn sort_dm_filenames_asc(fnames $&[]string) {
-    $si := 0
-    while si < fnames.len {
-        $sj := si + 1
-        while sj < fnames.len {
-            if strings.compare(&fnames[sj], &fnames[si]) < 0 {
-                tmp := fnames[si] + ""
-                fnames[si] = fnames[sj] + ""
-                fnames[sj] = tmp
+    n := fnames.len
+    if n < 2 { << }
+    $buf := []string{}
+    for idx in 0:n {
+        buf.push(fnames[idx] + "")
+    }
+    $width := 1
+    while width < n {
+        $lo := 0
+        while lo < n {
+            mid := lo + width
+            if mid >= n { <- }
+            $hi := mid + width
+            if hi > n { hi = n }
+            $i := lo
+            $j := mid
+            $k := lo
+            while i < mid && j < hi {
+                if strings.compare(&fnames[i], &fnames[j]) <= 0 {
+                    buf[k] = fnames[i] + ""
+                    i += 1
+                } else {
+                    buf[k] = fnames[j] + ""
+                    j += 1
+                }
+                k += 1
             }
-            sj += 1
+            while i < mid {
+                buf[k] = fnames[i] + ""
+                i += 1
+                k += 1
+            }
+            while j < hi {
+                buf[k] = fnames[j] + ""
+                j += 1
+                k += 1
+            }
+            for m in lo:hi {
+                fnames[m] = buf[m] + ""
+            }
+            lo += width * 2
         }
-        si += 1
+        width *= 2
     }
 }
 

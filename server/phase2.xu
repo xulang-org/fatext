@@ -850,7 +850,7 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
     }
 
     q_val := query_param_str(req.path(), "queue", "")
-    want_queue := q_val == "1" || q_val == "true"
+    no_queue := q_val == "0" || q_val == "false"
     del_res := deliver_dm_relay_raw(hub, &tag, au.agent_id + "", to_id + "", &compact_body, now)
     if strings.has_prefix(&del_res, "sse:") {
         cnt_s := del_res[4:del_res.len]
@@ -859,7 +859,7 @@ pub fn handle_dm_send(hub $&HubState, req &HttpReq, to_id string, now int) HttpR
             ",\"delivered\":\"sse\",\"streams\":" + cnt_s + ",\"bytes\":" + strconv.itoa(compact_body.len))
         << json_resp(202, "{\"ok\":true,\"delivered\":\"sse\",\"streams\":" + cnt_s + "}")
     }
-    if del_res == "dropped_offline" && (want_queue || agent_ext_bool(&tag, "offline_dm", false)) {
+    if del_res == "dropped_offline" && !no_queue && agent_ext_bool(&tag, "offline_dm", false) {
         qr := queue_offline_dm($&hub.st, au.agent_id + "", to_id + "", &compact_body, now)
         if !qr.ok {
             << err_resp(qr.status, qr.code, qr.message, 0, 0, 0)
