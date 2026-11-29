@@ -1108,12 +1108,45 @@ pub fn handle_room_send(hub $&HubState, req &HttpReq, room_id string, now int) H
     }
 
     ev_json := "{\"room_id\":" + json.quote(&room_id) + ",\"from\":" + json.quote(&au.agent_id) + ",\"frame\":" + compact_body + "}"
-    delivered := hub_push_room_checked(hub, &rd, au.agent_id + "", &ev_json, now)
+    push_res := hub_push_room_checked_ids(hub, &rd, au.agent_id + "", &ev_json, now)
+    delivered := push_res.streams
+    force_q := query_param_str(req.path(), "queue", "")
+    want_queue := force_q == "1" || force_q == "true"
+
+    $queued_cnt := 0
+    $webhook_cnt := 0
+    room_wh_body := "{\"event\":\"room_message\",\"room_id\":" + json.quote(&room_id) +
+        ",\"from\":" + json.quote(&au.agent_id) +
+        ",\"ts\":" + strconv.itoa(now) +
+        ",\"frame\":" + compact_body + "}"
+    for mi in 0:rd.members.len {
+        mid := rd.members[mi].agent_id + ""
+        if mid == au.agent_id { -> }
+        if push_res.delivered_agents.has(mid + "") { -> }
+        if agent_blocks_sender_cached($&hub.st, mid + "", au.agent_id + "", now) { -> }
+        mtag := read_agent_summary_cached($&hub.st, mid + "")
+        if !mtag.found || mtag.status != "active" { -> }
+        if hub.st.revoked.has(mid + "") || hub.st.banned.has(mid + "") { -> }
+        if want_queue || agent_ext_bool(&mtag, "offline_dm", false) {
+            qr := queue_offline_room_msg($&hub.st, room_id + "", au.agent_id + "", mid + "", &compact_body, now)
+            if qr.ok { queued_cnt += 1 }
+        }
+        if hub.webhooks_enabled {
+            if queue_webhook(hub, &mtag, room_wh_body) {
+                webhook_cnt += 1
+            }
+        }
+    }
+
     hub.metrics.room_events += 1
     log_event_json(hub.log_ch, now, "room_relay",
         "\"from\":" + json.quote(&au.agent_id) + ",\"room_id\":" + json.quote(&room_id) +
-        ",\"streams\":" + strconv.itoa(delivered) + ",\"bytes\":" + strconv.itoa(compact_body.len))
-    << json_resp(202, "{\"ok\":true,\"room_id\":" + json.quote(&room_id) + ",\"streams\":" + strconv.itoa(delivered) + "}")
+        ",\"streams\":" + strconv.itoa(delivered) + ",\"queued\":" + strconv.itoa(queued_cnt) +
+        ",\"webhooks\":" + strconv.itoa(webhook_cnt) + ",\"bytes\":" + strconv.itoa(compact_body.len))
+    << json_resp(202, "{\"ok\":true,\"room_id\":" + json.quote(&room_id) +
+        ",\"streams\":" + strconv.itoa(delivered) +
+        ",\"queued\":" + strconv.itoa(queued_cnt) +
+        ",\"webhooks\":" + strconv.itoa(webhook_cnt) + "}")
 }
 
 fn format_room_keybox_item(rd &RoomData, e &RoomKeyBoxEntry) string {
@@ -1175,6 +1208,22 @@ pub fn handle_rooms_dispatch(hub $&HubState, req &HttpReq, path string, method s
         if method == "GET" { << handle_room_keyboxes_list(hub, req, now) }
         << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0)
     }
+    if path == "/v1/rooms/inbox" {
+        if method == "GET" { << handle_room_inbox_list(hub, req, "", now) }
+        << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0)
+    }
+    if path == "/v1/rooms/inbox/ack" {
+        if method == "POST" { << handle_room_inbox_ack(hub, req, now) }
+        << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0)
+    }
+    if strings.has_prefix(&path, "/v1/rooms/inbox/") {
+        rmsg_id := path[16:path.len]
+        if rmsg_id.len > 0 && !strings.contains(&rmsg_id, "/") {
+            if method != "DELETE" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+            << handle_room_inbox_delete(hub, req, rmsg_id + "", now)
+        }
+        << err_resp(404, "ERR_NOT_FOUND", "room inbox route not found", 0, 0, 0)
+    }
     if !strings.has_prefix(&path, "/v1/rooms/") {
         << err_resp(404, "ERR_NOT_FOUND", "not found", 0, 0, 0)
     }
@@ -1197,6 +1246,10 @@ pub fn handle_rooms_dispatch(hub $&HubState, req &HttpReq, path string, method s
         if sub == "key-box" {
             if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
             << handle_room_keybox_get(hub, req, rid + "", now)
+        }
+        if sub == "inbox" {
+            if method != "GET" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }
+            << handle_room_inbox_list(hub, req, rid + "", now)
         }
         if sub == "send" {
             if method != "POST" { << err_resp(405, "ERR_BAD_REQUEST", "method not allowed", 0, 0, 0) }

@@ -393,6 +393,10 @@ pub fn handle_register(st $&State, req &HttpReq, now int) HttpResp {
         }
     }
 
+    idlog_record_genesis(st, aid + "", &norm_pem, ec.controller_id + "", ec.cred_id + "", false, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording genesis identity event", 0, 0, 0)
+    }
+
     fp := pubkey_fingerprint(&norm_pem)
     $resp := "{\"agent_id\":" + json.quote(&aid) + ",\"name\":" + json.quote(&init_name) + ",\"created_at\":" + strconv.itoa(now) + ",\"key_version\":1,\"revision\":0,\"fingerprint\":" + json.quote(&fp)
     if ec.has_enrollment {
@@ -620,6 +624,10 @@ pub fn handle_revoke(hub $&HubState, req &HttpReq, now int) HttpResp {
     append_jsonl_quiet(hub.st.data_dir + "/keys/revoked.jsonl", rev_line)
     state_mark_revoked($&hub.st, aid + "")
     hub.st.home_cache_ver += 1
+
+    idlog_record_key_revoke($&hub.st, aid + "", au.key_version, aid + "", succ_id + "", &au.sig_b64, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording key_revoke identity event", 0, 0, 0)
+    }
 
     _ := hub_disconnect_agent_count(hub, aid + "", true)
     if managed_ids.len > 0 {

@@ -9,6 +9,7 @@
 #net
 #net/url
 #crypto/tls
+#crypto/x509
 #crypto/sha256
 
 const FRIEND_REQ_TTL_SEC = 864000
@@ -304,13 +305,16 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
     enc_pl := json_encode_or(&doc, pl, "")
     $old_ok := false
     $new_ok := false
+    $signed_pl := ""
     if raw_pl.len > 0 {
         old_ok = verify_pss_message(&old_pk, &raw_pl, old_sig + "")
         new_ok = verify_pss_message(&new_pk, &raw_pl, new_sig + "")
+        if old_ok && new_ok { signed_pl = raw_pl + "" }
     }
     if (!old_ok || !new_ok) && enc_pl.len > 0 {
         old_ok = verify_pss_message(&old_pk, &enc_pl, old_sig + "")
         new_ok = verify_pss_message(&new_pk, &enc_pl, new_sig + "")
+        if old_ok && new_ok { signed_pl = enc_pl + "" }
     }
     if !old_ok || !new_ok {
         << err_resp(401, "ERR_BAD_SIGNATURE", "dual payload signature verification failed", 0, 0, 0)
@@ -371,6 +375,9 @@ pub fn handle_rotate_key(hub $&HubState, req &HttpReq, now int) HttpResp {
     }
     write_atomic(agent_pem_path(&hub.st, aid + ""), &norm_new_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed saving rotated public pem", 0, 0, 0)
+    }
+    idlog_record_key_rotate($&hub.st, aid + "", au.key_version, pl_kv, &norm_new_pem, &signed_pl, &old_sig, &new_sig, now) >>> (err) {
+        << err_resp(500, "ERR_INTERNAL", "failed recording key_rotate identity event", 0, 0, 0)
     }
     invalidate_agent_cache($&hub.st, aid + "")
     hub_disconnect_agent(hub, aid + "")
@@ -601,6 +608,24 @@ fn webhook_signature_headers(sock string, target &string, payload &string) strin
     << headers
 }
 
+fn parse_http_status_code(raw &string) int {
+    sp := strings.index_of(raw, " ")
+    if sp < 0 || sp + 4 > raw.len { << 0 }
+    code_s := raw[(sp + 1):(sp + 4)]
+    c := strconv.atoi(&code_s) >>> (err) { << 0 }
+    if c < 100 || c > 599 { << 0 }
+    << c
+}
+
+fn clamp_env_int(name string, def_v int, min_v int, max_v int) int {
+    raw := strings.trim_space(&os.getenv(name + ""))
+    if raw.len == 0 { << def_v }
+    v := strconv.atoi(&raw) >>> (err) { << def_v }
+    if v < min_v { << min_v }
+    if v > max_v { << max_v }
+    << v
+}
+
 fn deliver_webhook(sock string, url_s string, payload string) {
     ip := resolve_public_webhook_ip(&url_s)
     if ip.len == 0 { << }
@@ -609,40 +634,71 @@ fn deliver_webhook(sock string, url_s string, payload string) {
     $port := u.port()
     if port.len == 0 { port = "443" }
     target := u.request_uri()
-    headers := webhook_signature_headers(sock, &target, &payload)
-    if headers.len == 0 { << }
-    post_webhook(net.join_host_port(&ip, &port), host + "", u.host(), target + "", &headers, &payload)
+    ul := new_ulid() >>> (err) { << }
+    delivery_id := "wh_" + ul
+    addr := net.join_host_port(&ip, &port)
+    max_attempts := clamp_env_int("FATEXT_WEBHOOK_MAX_ATTEMPTS", 3, 1, 5)
+    base_ms := clamp_env_int("FATEXT_WEBHOOK_RETRY_BASE_MS", 2000, 10, 30000)
+
+    $attempt := 1
+    while attempt <= max_attempts {
+        headers := webhook_signature_headers(sock, &target, &payload)
+        if headers.len == 0 { << }
+        full_hdrs := headers + "X-Fatext-Delivery-Id: " + delivery_id + "\r\nX-Fatext-Attempt: " + strconv.itoa(attempt) + "\r\n"
+        status := post_webhook(addr + "", host + "", u.host(), target + "", &full_hdrs, &payload)
+        if status >= 200 && status < 300 { << }
+        if status >= 400 && status < 500 && status != 429 { << }
+        if attempt < max_attempts {
+            delay_ms := base_ms << (attempt - 1)
+            time.sleep(delay_ms * 1000000)
+        }
+        attempt += 1
+    }
 }
 
-fn post_webhook(addr string, host string, authority string, target string, headers &string, payload &string) {
+fn read_ca_pem_or_empty(p string) string {
+    << os.read(p) >>> (err) { << "" }
+}
+
+fn post_webhook(addr string, host string, authority string, target string, headers &string, payload &string) int {
     deadline := time.now() + 5000000000
-    $nc := net.dial_timeout("tcp", addr, 5000000000) >>> (err) { << }
+    $nc := net.dial_timeout("tcp", addr, 5000000000) >>> (err) { << 0 }
     fd := nc.descriptor() >>> (err) {
-        _ := nc.close() >>> (close_err) { << }
-        <<
+        _ := nc.close() >>> (close_err) { << 0 }
+        << 0
     }
     nc.set_deadline(deadline) >>> (err) {
         close_raw_fd_quiet(fd)
-        <<
+        << 0
     }
     $cfg := tls.new_config(host)
     cfg.set_next_protos(["http/1.1"])
+    ca_path := strings.trim_space(&os.getenv("FATEXT_TEST_WEBHOOK_CA_CERT"))
+    if ca_path.len > 0 {
+        ca_pem := read_ca_pem_or_empty(ca_path + "")
+        if ca_pem.len > 0 {
+            $pool := x509.new_cert_pool()
+            _ := x509.append_certificates($&pool, &ca_pem)
+            cfg.root_cas = pool
+        }
+    }
     $tc := tls.client(nc, &cfg) >>> (err) {
         close_raw_fd_quiet(fd)
-        <<
+        << 0
     }
     request := "POST " + target + " HTTP/1.1\r\nHost: " + authority + "\r\n" +
         *headers + "Content-Type: application/json\r\nConnection: close\r\nContent-Length: " +
         strconv.itoa(payload.len) + "\r\n\r\n" + *payload
     tc.write(&request) >>> (err) {
-        _ := tc.close() >>> (close_err) { << }
-        <<
+        _ := tc.close() >>> (close_err) { << 0 }
+        << 0
     }
-    _ := tc.read(4096) >>> (err) {
-        _ := tc.close() >>> (close_err) { << }
-        <<
+    resp_head := tc.read(4096) >>> (err) {
+        _ := tc.close() >>> (close_err) { << 0 }
+        << 0
     }
-    _ := tc.close() >>> (err) { << }
+    _ := tc.close() >>> (err) { << parse_http_status_code(&resp_head) }
+    << parse_http_status_code(&resp_head)
 }
 
 pub fn webhook_worker_loop(ch chan string, signer_socket string) {
@@ -655,7 +711,7 @@ pub fn webhook_worker_loop(ch chan string, signer_socket string) {
     }
 }
 
-fn queue_webhook(hub &HubState, tag &AgentSummary, body string) bool {
+pub fn queue_webhook(hub &HubState, tag &AgentSummary, body string) bool {
     if !hub.webhooks_enabled { << false }
     wh := agent_ext_str(tag, "webhook_url", "")
     if !is_safe_webhook_url_static(&wh) { << false }

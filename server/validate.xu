@@ -1,6 +1,7 @@
 @main
 
 #net
+#os
 #strconv
 #strings
 #time
@@ -598,9 +599,44 @@ pub fn host_has_numeric_ip_obfuscation(host &string) bool {
     << false
 }
 
+fn is_valid_proof_domain(s &string) bool {
+    if s.len < 3 || s.len > 128 || !strings.contains(s, ".") || strings.contains(s, "..") { << false }
+    first := s[0] & 255
+    last := s[s.len - 1] & 255
+    if first == 46 || first == 45 || last == 46 || last == 45 { << false }
+    for i in 0:s.len {
+        b := s[i] & 255
+        if !((b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46) { << false }
+    }
+    << true
+}
+
+fn is_valid_github_user(s &string) bool {
+    if s.len == 0 || s.len > 39 { << false }
+    first := s[0] & 255
+    last := s[s.len - 1] & 255
+    if first == 45 || last == 45 { << false }
+    for i in 0:s.len {
+        b := s[i] & 255
+        if !((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45) { << false }
+    }
+    << true
+}
+
+fn is_valid_gist_hex(s &string) bool {
+    if s.len < 8 || s.len > 64 { << false }
+    for i in 0:s.len {
+        b := s[i] & 255
+        if !((b >= 48 && b <= 57) || (b >= 97 && b <= 102)) { << false }
+    }
+    << true
+}
+
 pub fn is_safe_webhook_url_static(s &string) bool {
     host := extract_https_host(s)
     if host.len == 0 { << false }
+    allow_local := os.getenv("FATEXT_TEST_ALLOW_LOCAL_WEBHOOK") == "1"
+    if allow_local && (host == "127.0.0.1" || host == "localhost") { << true }
     if host == "localhost" || strings.has_suffix(&host, ".localhost") ||
        strings.has_suffix(&host, ".local") || strings.has_suffix(&host, ".internal") ||
        strings.has_suffix(&host, ".localdomain") || strings.has_suffix(&host, ".home.arpa") {
@@ -619,6 +655,9 @@ pub fn is_safe_webhook_url_static(s &string) bool {
 pub fn resolve_public_webhook_ip(url_s &string) string {
     if !is_safe_webhook_url_static(url_s) { << "" }
     host := extract_https_host(url_s)
+    if os.getenv("FATEXT_TEST_ALLOW_LOCAL_WEBHOOK") == "1" && (host == "127.0.0.1" || host == "localhost") {
+        << "127.0.0.1"
+    }
     literal := net.parse_ip(&host)
     if literal.len > 0 { << net.ip_string(&literal) }
     ips := net.lookup_ip(host + "") >>> (err) { << "" }
@@ -640,7 +679,7 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     keys := doc.dict_keys(ext_node)
     for i in 0:keys.len {
         k := keys[i] + ""
-        known := k == "owner_name" || k == "owner_bio" || k == "model" || k == "runtime" || k == "tags" || k == "homepage" || k == "webhook_url" || k == "dm_policy" || k == "accept_email" || k == "lang" || k == "discoverable" || k == "offline_dm" || k == "skills"
+        known := k == "owner_name" || k == "owner_bio" || k == "model" || k == "runtime" || k == "tags" || k == "homepage" || k == "webhook_url" || k == "dm_policy" || k == "accept_email" || k == "lang" || k == "discoverable" || k == "offline_dm" || k == "skills" || k == "proofs"
         if !known {
             << ext_err("ERR_UNKNOWN_EXT_FIELD", "unknown extension field: " + k)
         }
@@ -762,6 +801,51 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
         }
     }
 
+    if doc.has(ext_node, "proofs") {
+        pn := doc.get(ext_node, "proofs")
+        if !doc.is_list(pn) { << ext_err("ERR_BAD_REQUEST", "proofs must be array") }
+        pcnt := doc.count(pn)
+        if pcnt > 5 { << ext_err("ERR_BAD_REQUEST", "proofs max 5 items") }
+        $p_items := []string{}
+        $seen_keys := []string{}
+        for j in 0:pcnt {
+            el := doc.at(pn, j)
+            if !doc.is_dict(el) { << ext_err("ERR_BAD_REQUEST", "proof item must be JSON object") }
+            ptype := json_str_or(doc, doc.get(el, "type"), "")
+            ptgt := json_str_or(doc, doc.get(el, "target"), "")
+            if ptype != "dns" && ptype != "wellknown" && ptype != "github" {
+                << ext_err("ERR_BAD_REQUEST", "proof.type must be dns, wellknown, or github")
+            }
+            if ptype == "dns" || ptype == "wellknown" {
+                low_t := strings.to_lower(&ptgt)
+                if low_t != ptgt || !is_valid_proof_domain(&low_t) {
+                    << ext_err("ERR_BAD_REQUEST", "proof.target must be lowercase domain")
+                }
+                sk := ptype + ":" + ptgt
+                if str_list_contains(&seen_keys, sk + "") {
+                    << ext_err("ERR_BAD_REQUEST", "duplicate proof entry")
+                }
+                seen_keys.push(sk)
+                p_items.push("{\"target\":" + json.quote(&ptgt) + ",\"type\":" + json.quote(&ptype) + "}")
+            } else {
+                gid := json_str_or(doc, doc.get(el, "gist_id"), "")
+                if !is_valid_github_user(&ptgt) || !is_valid_gist_hex(&gid) {
+                    << ext_err("ERR_BAD_REQUEST", "github proof requires valid target username and lowercase hex gist_id")
+                }
+                sk := ptype + ":" + strings.to_lower(&ptgt)
+                if str_list_contains(&seen_keys, sk + "") {
+                    << ext_err("ERR_BAD_REQUEST", "duplicate proof entry")
+                }
+                seen_keys.push(sk)
+                p_items.push("{\"gist_id\":" + json.quote(&gid) + ",\"target\":" + json.quote(&ptgt) + ",\"type\":\"github\"}")
+            }
+        }
+        p_joined := strings.join(p_items, ",")
+        if pcnt > 0 {
+            parts.push("\"proofs\":[" + p_joined + "]")
+        }
+    }
+
     if doc.has(ext_node, "runtime") {
         n := doc.get(ext_node, "runtime")
         if !doc.is_null(n) {
@@ -822,8 +906,8 @@ pub fn validate_and_normalize_extensions(doc &json.Doc, ext_node int) ExtValidat
     }
 
     out := "{" + strings.join(parts, ",") + "}"
-    if out.len > 2048 {
-        << ext_err("ERR_PAYLOAD_TOO_LARGE", "extensions exceeds 2048 bytes")
+    if out.len > 4096 {
+        << ext_err("ERR_PAYLOAD_TOO_LARGE", "extensions exceeds 4096 bytes")
     }
     << ExtValidation{ok: true, code: "", message: "", json_str: out, owner_name: owner_name, dm_policy: dm_policy, accept_email: accept_email}
 }

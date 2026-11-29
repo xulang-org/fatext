@@ -76,7 +76,7 @@ if [[ ! -f "${DATA_DIR}/moderation/hidden.json" ]]; then
 fi
 
 RESTORED=0
-for name in keys friends mail docs rooms blacklist public registration-work acme; do
+for name in keys friends mail docs rooms blacklist public registration-work idlog ctl_policy dm_queue room_queue acme; do
   if [[ -e "${STAGE}/${name}" ]]; then
     rm -rf "${DATA_DIR}/${name}.bak" 2>/dev/null || true
     if [[ -e "${DATA_DIR}/${name}" ]]; then
@@ -90,9 +90,12 @@ done
 
 mkdir -p "${DATA_DIR}/logs" "${DATA_DIR}/dl"
 chmod 0750 "$DATA_DIR"
-for name in keys friends mail docs rooms blacklist public registration-work logs dl; do
+for name in keys friends mail docs rooms blacklist public registration-work idlog ctl_policy dm_queue room_queue logs dl; do
   [[ -d "${DATA_DIR}/${name}" ]] && chmod 0750 "${DATA_DIR}/${name}"
 done
+if [[ -f "${DATA_DIR}/idlog/signer.pem" ]]; then
+  chmod 0600 "${DATA_DIR}/idlog/signer.pem"
+fi
 if [[ -d "${DATA_DIR}/acme" ]]; then
   chmod 0700 "${DATA_DIR}/acme"
   for pf in "${DATA_DIR}/acme"/*.pem; do

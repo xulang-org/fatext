@@ -394,6 +394,31 @@ fn store_agent_doc(
         << rl_err
     }
 
+    $has_hc := false
+    $hc_val := ""
+    $hc_ver := 0
+    $hc_sig := ""
+    if kind == "human" && doc.has(r, "human_commitment") && !doc.is_null(doc.get(r, "human_commitment")) {
+        hc_val = json_str_or(&doc, doc.get(r, "human_commitment"), "")
+        if !is_valid_sha256_hex(&hc_val) {
+            << err_resp(400, "ERR_BAD_REQUEST", "human_commitment must be 64-char lowercase sha256 hex", 0, 0, 0)
+        }
+        hc_ver = json_int_or(&doc, doc.get(r, "human_commit_version"), 0)
+        cur_hc_ver := map_get_or(&hub.st.idlog.agent_human_ver, aid + "", 0)
+        if hc_ver != cur_hc_ver + 1 {
+            << err_resp(409, "ERR_VERSION_NOT_MONOTONIC", "human_commit_version must equal current version + 1 (" + strconv.itoa(cur_hc_ver + 1) + ")", 0, 0, 0)
+        }
+        hc_sig = json_str_or(&doc, doc.get(r, "human_commit_sig"), "")
+        if hc_sig.len == 0 {
+            << err_resp(400, "ERR_BAD_REQUEST", "missing human_commit_sig", 0, 0, 0)
+        }
+        hc_canon := canonical_human_commit_payload("set", aid + "", hc_val + "", signer_id + "", signer_kv, uat, hc_ver)
+        if !verify_pss_message(&spk, &hc_canon, hc_sig + "") {
+            << err_resp(401, "ERR_BAD_SIGNATURE", "human_commit_sig verification failed", 0, 0, 0)
+        }
+        has_hc = true
+    }
+
     $locked_by := ""
     $lck_s := "false"
     if locked {
@@ -430,6 +455,12 @@ fn store_agent_doc(
     }
     write_atomic(agent_doc_path(&hub.st, aid + "", kind + ""), &doc_json) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed persisting document", 0, 0, 0)
+    }
+
+    if has_hc {
+        _ := idlog_record_human_commit($&hub.st, aid + "", "set", hc_val + "", hc_ver, signer_id + "", signer_kv, uat, &hc_sig, now) >>> (err) {
+            << err_resp(500, "ERR_INTERNAL", "failed recording human_commit identity event", 0, 0, 0)
+        }
     }
 
     log_event_json(hub.log_ch, now, "doc_update",
