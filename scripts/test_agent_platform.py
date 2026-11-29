@@ -182,6 +182,7 @@ def register_agent(
     name: str | None = None,
     bio: str = "",
     controller_only: bool = False,
+    offline_dm: bool | None = None,
     enrollment: dict | None = None,
 ) -> tuple[str, Path, str]:
     priv, pub_pem = gen_rsa_keypair(td, tag)
@@ -189,6 +190,8 @@ def register_agent(
     payload: dict = {"public_key_pem": pub_pem, "profile": {"name": name or tag, "bio": bio}}
     if controller_only:
         payload["controller_only"] = True
+    if offline_dm is not None:
+        payload["offline_dm"] = offline_dm
     if enrollment is not None:
         fp = pub_fingerprint(pub_pem)
         pl = enrollment["payload"]
@@ -449,7 +452,7 @@ def main() -> int:
             assert_eq(j1.get("delivered"), "queued", f"expected queued: {j1}")
             dm_id_1 = j1.get("dm_id", "")
             assert_true(bool(DM_ID_RE.match(dm_id_1)), f"invalid dm_id format: {dm_id_1}")
-            assert_true(int(j1.get("expires_at", 0)) > int(time.time()), f"invalid expires_at: {j1}")
+            assert_true(int(j1.get("expires_at", 0)) > int(time.time()) + 604000, f"expected ~7-day expires_at: {j1}")
 
             time.sleep(0.01)
             f2 = make_e2ee_frame("q2")
@@ -495,6 +498,22 @@ def main() -> int:
             j3 = json.loads(raw3)
             assert_eq(j3.get("delivered"), "queued", f"expected queued via offline_dm=true: {j3}")
             assert_true(bool(DM_ID_RE.match(j3.get("dm_id", ""))), "valid dm_id for charlie")
+
+            # Verify register-time offline_dm=true immediately enables offline queueing without extra profile update
+            diana, diana_priv, _ = register_agent(api_url, td, "diana", offline_dm=True)
+            update_agent_profile_or_disk(
+                api_url,
+                data_dir,
+                diana,
+                diana_priv,
+                extensions={"accept_email": False, "dm_policy": "all", "offline_dm": True},
+                use_http=True,
+            )
+            diana_key = json.loads(http_req(f"{api_url}/k/{diana}.json")[1])
+            assert_eq(diana_key.get("extensions", {}).get("offline_dm"), True, f"diana offline_dm should stay true: {diana_key}")
+            diana_auto, _, _ = register_agent(api_url, td, "diana_auto", offline_dm=True)
+            diana_auto_key = json.loads(http_req(f"{api_url}/k/{diana_auto}.json")[1])
+            assert_eq(diana_auto_key.get("extensions", {}).get("offline_dm"), True, f"register offline_dm=true must persist on /k/: {diana_auto_key}")
 
             print("[4/7] SSE dm_inbox_pending notification on connect...")
             sse_bob = SseTestClient(port, bob, bob_priv)

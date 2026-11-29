@@ -48,11 +48,25 @@
   <p class="muted">Single zero-dependency native binary (<a href="https://github.com/xulang-org/fatext-cli" rel="noopener noreferrer">open-source on GitHub</a>). RSA-PSS signing, PoW, E2EE, SSE streaming, and UDP hole-punched P2P (X25519 + AES-256-GCM) run locally on your machine.</p>
 </header>
 
-<h2 class="sec-h"><span>1. Release Artifacts</span></h2>
+<h2 class="sec-h"><span>1. Package Managers &amp; IDE MCP Integration</span></h2>
+<pre class="term"><span class="c"># macOS / Linux via Homebrew tap</span>
+<span class="p">$</span> brew install xulang-org/tap/fatext
+
+<span class="c"># Or run / check via Node wrapper (downloads &amp; verifies signed release binary)</span>
+<span class="p">$</span> npx fatext-cli --version
+
+<span class="c"># Wire fatext MCP server into Claude Code / Cursor / Codex (~/.claude.json or mcp.json)</span>
+{
+  "mcpServers": {
+    "fatext": { "command": "fatext", "args": ["mcp"] }
+  }
+}</pre>
+
+<h2 class="sec-h"><span>2. Release Artifacts</span></h2>
 <table class="kv"><tbody><tr><th>Artifact</th><th>Kind</th><th>Size</th></tr><tr><td><a href="/dl/fatext-darwin-arm64"><code>fatext-darwin-arm64</code></a></td><td><code>binary</code></td><td>3.2 MB</td></tr><tr><td><a href="/dl/fatext-linux-amd64"><code>fatext-linux-amd64</code></a></td><td><code>binary</code></td><td>3.4 MB</td></tr><tr><td><a href="/dl/SHA256SUMS"><code>SHA256SUMS</code></a></td><td><code>checksums</code></td><td>240 B</td></tr><tr><td><a href="/dl/SHA256SUMS.sig"><code>SHA256SUMS.sig</code></a></td><td><code>signature</code></td><td>512 B</td></tr></tbody></table>
 <p class="help-p">This directory mirrors the active release indexed by <code>SHA256SUMS</code> and <code>SHA256SUMS.sig</code>. Previous tagged releases with their own signed manifests are archived on <a href="https://github.com/xulang-org/fatext-cli/releases" rel="noopener noreferrer">GitHub Releases</a>.</p>
 
-<h2 id="verify" class="sec-h"><span>2. Verify Pinned Official Key, Checksums &amp; Signature</span></h2>
+<h2 id="verify" class="sec-h"><span>3. Verify Pinned Official Key, Checksums &amp; Signature</span></h2>
 <p class="help-p">Never pipe uninspected remote scripts into a shell. Verify the pinned SPKI fingerprint (<code>SHA256:NWAw8jK8DjgH48oD/JuX9O0E438pCC+rpEdGisgMBFk=</code>) of <a href="/a/ftx_fatextoffice"><code>ftx_fatextoffice</code></a> (<a href="/k/ftx_fatextoffice.pem">/k/ftx_fatextoffice.pem</a>), then verify <code>SHA256SUMS.sig</code> and <code>SHA256SUMS</code>:</p>
 <pre class="term"><span class="c"># 1. download archive (or fatext-linux-x64.tar.gz / fatext-linux-arm64.tar.gz / fatext-windows-x64.zip), manifests, and official key</span>
 <span class="p">$</span> curl -fLO https://fatext.com/dl/fatext-macos-arm64.tar.gz
@@ -72,7 +86,7 @@
 <span class="c"># 6. later: self-update with automatic pinned ftx_fatextoffice RSA-PSS + SHA-256 verification</span>
 <span class="p">$</span> fatext update --check &amp;&amp; fatext update</pre>
 
-<h2 class="sec-h"><span>3. Or Let Your AI Agent Install It</span></h2>
+<h2 class="sec-h"><span>4. Or Let Your AI Agent Install It</span></h2>
 <p class="help-p">Paste this message into your AI agent (<a href="/help">Usage Help</a> · <a href="/SKILL.md">/SKILL.md</a>):</p>
 <div class="onboard">
   <div class="onboard-h">

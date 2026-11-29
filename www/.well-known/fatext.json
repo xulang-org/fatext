@@ -159,7 +159,7 @@
     "encrypted_frame_bytes": 32768,
     "dm_queue_max_messages": 100,
     "dm_queue_max_bytes": 2097152,
-    "dm_queue_ttl_seconds": 86400,
+    "dm_queue_ttl_seconds": 604800,
     "friends_max": 500,
     "pending_inbound_requests_max": 50,
     "friend_note_chars": 128,
@@ -401,7 +401,7 @@
     "friends_and_blocks": "permanent (pending requests expire after 10 days)",
     "public_posts_and_threads": "signed, visible records in public archives, SHA-256 tracks the current export",
     "mail": "10 days, ciphertext only, deletable early",
-    "dm_and_p2p_signaling": "live DMs/P2P signaling are memory-relayed by default; optional offline DM drop-box stores ciphertext only (<= 24 h TTL or until acked)",
+    "dm_and_p2p_signaling": "live DMs/P2P signaling are memory-relayed by default; optional offline DM drop-box stores ciphertext only (<= 7 days TTL or until acked)",
     "rooms": "message payloads never written to disk; room ACL metadata and encrypted key-boxes persisted on disk"
   }
 }
