@@ -54,7 +54,10 @@ pub fn cc_from_tls(fd int, cert_pem &string, key_pem &string, remote_ip string, 
     cfg.set_next_protos(["http/1.1"])
     cfg.cert_pem = cert_pem + ""
     cfg.key_pem = key_pem + ""
-    $nc := net.file_conn(fd) >>>
+    $nc := net.file_conn(fd) >>> (err) {
+        _ := net.conn_close(fd) >>> (close_err) { >> err }
+        >> err
+    }
     if hs_timeout_ns > 0 {
         net_set_deadline_q($&nc, time.now() + hs_timeout_ns)
     }
