@@ -23,7 +23,7 @@ fi
 trap 'rm -f "$TMP"' EXIT
 
 ITEMS=()
-for name in keys friends mail docs rooms blacklist public registration-work; do
+for name in keys friends mail docs rooms blacklist public registration-work idlog ctl_policy dm_queue room_queue; do
   if [[ -e "${DATA_DIR}/${name}" ]]; then
     ITEMS+=("$name")
   fi
@@ -46,7 +46,7 @@ done
 TAR_RC=0
 for attempt in 1 2 3; do
   set +e
-  tar --exclude='*.tmp.*' --exclude='*.tmp' -C "$DATA_DIR" -czf "$TMP" "${ITEMS[@]}"
+  tar --exclude='*.tmp.*' --exclude='*.tmp' --exclude='idlog/writer.lock' -C "$DATA_DIR" -czf "$TMP" "${ITEMS[@]}"
   TAR_RC=$?
   set -e
   if [[ $TAR_RC -eq 0 ]]; then
