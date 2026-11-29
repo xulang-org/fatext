@@ -69,6 +69,14 @@ fn canonical_adoption_payload(agent_id string, agent_pub_fp string, controller_i
         ",\"timestamp\":" + strconv.itoa(ts) + "}"
 }
 
+pub fn is_valid_transfer_id(s string) bool {
+    if s.len != 31 || !strings.has_prefix(&s, "xfer_") { << false }
+    for i in 5:31 {
+        if !is_upper_crockford(s[i] & 255) { << false }
+    }
+    << true
+}
+
 pub fn canonical_controller_transfer_payload(agent_id string, from_ctrl string, from_ckv int, ts int, to_ctrl string, to_ckv int) string {
     << "{\"agent_id\":" + json.quote(&agent_id) +
         ",\"from_controller_id\":" + json.quote(&from_ctrl) +
@@ -76,6 +84,16 @@ pub fn canonical_controller_transfer_payload(agent_id string, from_ctrl string, 
         ",\"timestamp\":" + strconv.itoa(ts) +
         ",\"to_controller_id\":" + json.quote(&to_ctrl) +
         ",\"to_controller_key_version\":" + strconv.itoa(to_ckv) + "}"
+}
+
+pub fn canonical_controller_transfer_payload_v2(agent_id string, from_ctrl string, from_ckv int, ts int, to_ctrl string, to_ckv int, transfer_id string) string {
+    << "{\"agent_id\":" + json.quote(&agent_id) +
+        ",\"from_controller_id\":" + json.quote(&from_ctrl) +
+        ",\"from_controller_key_version\":" + strconv.itoa(from_ckv) +
+        ",\"timestamp\":" + strconv.itoa(ts) +
+        ",\"to_controller_id\":" + json.quote(&to_ctrl) +
+        ",\"to_controller_key_version\":" + strconv.itoa(to_ckv) +
+        ",\"transfer_id\":" + json.quote(&transfer_id) + "}"
 }
 
 fn parse_scopes_from_json(doc &json.Doc, arr_node int) ScopesResult {
@@ -445,6 +463,16 @@ pub fn record_credential_used(st $&State, cred_id string, controller_id string, 
     append_jsonl_quiet(st.data_dir + "/keys/credentials.jsonl", line)
 }
 
+pub fn record_transfer_used(st $&State, transfer_key string, agent_id string, from_ctrl string, to_ctrl string, now int) {
+    map_set($&st.used_transfers, transfer_key + "", 1)
+    line := "{\"transfer_key\":" + json.quote(&transfer_key) +
+        ",\"agent_id\":" + json.quote(&agent_id) +
+        ",\"from_controller_id\":" + json.quote(&from_ctrl) +
+        ",\"to_controller_id\":" + json.quote(&to_ctrl) +
+        ",\"recorded_at\":" + strconv.itoa(now) + "}"
+    append_jsonl_quiet(st.data_dir + "/keys/transfers.jsonl", line)
+}
+
 // =========================================================================
 // Unified Controller Control Plane Handlers (/v1/ctl/...)
 // =========================================================================
@@ -720,6 +748,16 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
     tp_ts := json_int_or(&doc, doc.get(tpl, "timestamp"), 0)
     to_ctrl_id := json_str_or(&doc, doc.get(tpl, "to_controller_id"), "")
     to_ckv := json_int_or(&doc, doc.get(tpl, "to_controller_key_version"), 0)
+    $tp_tid := ""
+    if doc.has(tpl, "transfer_id") && !doc.is_null(doc.get(tpl, "transfer_id")) {
+        if !doc.is_string(doc.get(tpl, "transfer_id")) {
+            << err_resp(400, "ERR_BAD_REQUEST", "transfer_id must be string", 0, 0, 0)
+        }
+        tp_tid = json_str_or(&doc, doc.get(tpl, "transfer_id"), "")
+        if !is_valid_transfer_id(tp_tid + "") {
+            << err_resp(400, "ERR_BAD_REQUEST", "invalid transfer_id format", 0, 0, 0)
+        }
+    }
     from_sig := json_str_or(&doc, doc.get(tp, "from_controller_sig"), "")
 
     if tp_aid != aid || from_ctrl_id != ag.controller_id || to_ctrl_id != au.agent_id || to_ckv != au.key_version {
@@ -727,6 +765,13 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
     }
     if now - tp_ts > 3600 || tp_ts - now > 3600 {
         << err_resp(401, "ERR_CLOCK_SKEW", "transfer_proof expired (>3600s)", 0, 0, 0)
+    }
+    if tp_tid.len > 0 && hub.st.used_transfers.has("id:" + tp_tid) {
+        << err_resp(409, "ERR_CONFLICT", "transfer_proof already used", 0, 0, 0)
+    }
+    sig_key := "sig:" + sha256.sum256(from_sig + "")
+    if hub.st.used_transfers.has(sig_key + "") {
+        << err_resp(409, "ERR_CONFLICT", "transfer_proof already used", 0, 0, 0)
     }
 
     old_ctrl := read_agent_summary(&hub.st, from_ctrl_id + "")
@@ -737,7 +782,12 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
         << err_resp(401, "ERR_BAD_SIGNATURE", "transfer_proof requires current source controller key", 0, 0, 0)
     }
     ocpk := parse_spki_rsa_pem(&old_ctrl.pub_pem) >>> (err) { << err_resp(500, "ERR_INTERNAL", "source controller key invalid", 0, 0, 0) }
-    canon_tp := canonical_controller_transfer_payload(aid + "", from_ctrl_id + "", from_ckv, tp_ts, au.agent_id + "", au.key_version)
+    $canon_tp := ""
+    if tp_tid.len > 0 {
+        canon_tp = canonical_controller_transfer_payload_v2(aid + "", from_ctrl_id + "", from_ckv, tp_ts, au.agent_id + "", au.key_version, tp_tid + "")
+    } else {
+        canon_tp = canonical_controller_transfer_payload(aid + "", from_ctrl_id + "", from_ckv, tp_ts, au.agent_id + "", au.key_version)
+    }
     if !verify_pss_message(&ocpk, &canon_tp, from_sig + "") {
         << err_resp(401, "ERR_BAD_SIGNATURE", "transfer_proof from_controller_sig verification failed", 0, 0, 0)
     }
@@ -784,9 +834,14 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
 
     $next_ost := "active"
     if ag.ownership_status == "suspended" { next_ost = "suspended" }
+    $xfer_tid_f := ""
+    if tp_tid.len > 0 {
+        xfer_tid_f = ",\"transfer_id\":" + json.quote(&tp_tid)
+    }
     xfer_meta := "{\"from_controller_id\":" + json.quote(&from_ctrl_id) +
         ",\"from_controller_key_version\":" + strconv.itoa(from_ckv) +
         ",\"timestamp\":" + strconv.itoa(tp_ts) +
+        xfer_tid_f +
         ",\"from_controller_sig\":" + json.quote(&from_sig) + "}"
     ownership_json := "{" +
         "\"controller_id\":" + json.quote(&au.agent_id) + "," +
@@ -827,6 +882,10 @@ pub fn handle_ctl_transfer_agent(hub $&HubState, req &HttpReq, aid string, now i
     }
     hub_disconnect_agent(hub, aid + "")
     record_credential_used($&hub.st, cred_id + "", au.agent_id + "", aid + "", "agent_cert", now)
+    record_transfer_used($&hub.st, sig_key + "", aid + "", from_ctrl_id + "", au.agent_id + "", now)
+    if tp_tid.len > 0 {
+        record_transfer_used($&hub.st, "id:" + tp_tid, aid + "", from_ctrl_id + "", au.agent_id + "", now)
+    }
     remove_managed_agent_from_controller($&hub.st, from_ctrl_id + "", aid + "") >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "failed removing agent from previous controller roster", 0, 0, 0)
     }
@@ -1023,6 +1082,7 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     $owner_bio := ""
     $model := ""
     $runtime := ""
+    $show_presence := false
     $homepage := ""
     $webhook := ""
     $tags_s := ""
@@ -1042,6 +1102,7 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
         }
         if odoc.has(en, "model") { model = json_str_or(&odoc, odoc.get(en, "model"), "") }
         if odoc.has(en, "runtime") { runtime = json_str_or(&odoc, odoc.get(en, "runtime"), "") }
+        if odoc.has(en, "show_presence") { show_presence = json_bool_or(&odoc, odoc.get(en, "show_presence"), false) }
         if odoc.has(en, "homepage") { homepage = json_str_or(&odoc, odoc.get(en, "homepage"), "") }
         if odoc.has(en, "webhook_url") { webhook = json_str_or(&odoc, odoc.get(en, "webhook_url"), "") }
         if odoc.has(en, "skills") && odoc.is_list(odoc.get(en, "skills")) && odoc.count(odoc.get(en, "skills")) > 0 {
@@ -1123,6 +1184,7 @@ pub fn handle_ctl_update_agent_policy(hub $&HubState, req &HttpReq, aid string, 
     if owner_name.len > 0 { parts.push("\"owner_name\":" + json.quote(&owner_name)) }
     if proofs_s.len > 0 && proofs_s != "[]" { parts.push("\"proofs\":" + proofs_s) }
     if runtime.len > 0 { parts.push("\"runtime\":" + json.quote(&runtime)) }
+    if show_presence { parts.push("\"show_presence\":true") }
     if skills_s.len > 0 && skills_s != "[]" { parts.push("\"skills\":" + skills_s) }
     if tags_s.len > 0 { parts.push("\"tags\":" + tags_s) }
     if webhook.len > 0 { parts.push("\"webhook_url\":" + json.quote(&webhook)) }

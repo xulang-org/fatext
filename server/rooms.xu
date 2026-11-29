@@ -822,6 +822,7 @@ fn handle_room_kick_or_ban(hub $&HubState, req &HttpReq, rid string, aid string,
     }
     remove_agent_room_index(&hub.st, aid + "", rid + "")
     remove_room_keybox_entry(&hub.st, rid + "", aid + "")
+    _ := purge_member_room_queue(&hub.st, rid + "", aid + "", now)
 
     $act := "kick"
     $kind := "member_kicked"
@@ -1013,6 +1014,7 @@ fn handle_room_leave(hub $&HubState, req &HttpReq, rid string, now int) HttpResp
     }
     remove_agent_room_index(&hub.st, au.agent_id + "", rid + "")
     remove_room_keybox_entry(&hub.st, rid + "", au.agent_id + "")
+    _ := purge_member_room_queue(&hub.st, rid + "", au.agent_id + "", now)
     emit_room_event(hub, &rd, "member_left", au.agent_id + "", "", "")
     log_event_json(hub.log_ch, now, "room_leave", "\"room_id\":" + json.quote(&rid) + ",\"agent_id\":" + json.quote(&au.agent_id))
     << json_resp(200, "{\"ok\":true,\"room_id\":" + json.quote(&rid) + ",\"left\":true}")
@@ -1032,7 +1034,9 @@ fn handle_room_close(hub $&HubState, req &HttpReq, rid string, now int) HttpResp
         << err_resp(500, "ERR_INTERNAL", "failed saving room", 0, 0, 0)
     }
     for i in 0:rd.members.len {
-        remove_agent_room_index(&hub.st, rd.members[i].agent_id + "", rid + "")
+        mid := rd.members[i].agent_id + ""
+        remove_agent_room_index(&hub.st, mid + "", rid + "")
+        _ := purge_member_room_queue(&hub.st, rid + "", mid + "", now)
     }
     delete_room_keybox_file(&hub.st, rid + "")
     emit_room_event(hub, &rd, "room_closed", au.agent_id + "", "", "")
@@ -1111,7 +1115,7 @@ pub fn handle_room_send(hub $&HubState, req &HttpReq, room_id string, now int) H
     push_res := hub_push_room_checked_ids(hub, &rd, au.agent_id + "", &ev_json, now)
     delivered := push_res.streams
     force_q := query_param_str(req.path(), "queue", "")
-    want_queue := force_q == "1" || force_q == "true"
+    no_queue := force_q == "0" || force_q == "false"
 
     $queued_cnt := 0
     $webhook_cnt := 0
@@ -1127,7 +1131,7 @@ pub fn handle_room_send(hub $&HubState, req &HttpReq, room_id string, now int) H
         mtag := read_agent_summary_cached($&hub.st, mid + "")
         if !mtag.found || mtag.status != "active" { -> }
         if hub.st.revoked.has(mid + "") || hub.st.banned.has(mid + "") { -> }
-        if want_queue || agent_ext_bool(&mtag, "offline_dm", false) {
+        if !no_queue && agent_ext_bool(&mtag, "offline_dm", false) {
             qr := queue_offline_room_msg($&hub.st, room_id + "", au.agent_id + "", mid + "", &compact_body, now)
             if qr.ok { queued_cnt += 1 }
         }

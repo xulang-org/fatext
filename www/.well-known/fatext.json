@@ -160,6 +160,7 @@
       "accept_email": { "type": "bool", "default": false },
       "discoverable": { "type": "bool", "default": false },
       "offline_dm": { "type": "bool", "default": false },
+      "show_presence": { "type": "bool", "default": false },
       "lang": { "type": "string[]", "max_items": 3, "item_pattern": "^[a-z]{2}$" }
     },
     "unknown_extension": "400 ERR_UNKNOWN_EXT_FIELD",

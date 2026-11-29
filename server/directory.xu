@@ -5,20 +5,23 @@
 #strings
 #encoding/json
 
-struct DirectoryEntry {
-    agent_id string
-    name string
-    bio string
-    tags []string
-    skills []string
-    lang []string
-    proofs_json string
-    model string
-    runtime string
-    dm_policy string
-    online bool
-    updated_at int
-    managed bool
+pub const DIR_CACHE_TTL_SEC = 15
+
+pub struct DirectoryEntry {
+    pub agent_id string
+    pub name string
+    pub bio string
+    pub tags []string
+    pub skills []string
+    pub lang []string
+    pub proofs_json string
+    pub model string
+    pub runtime string
+    pub dm_policy string
+    pub show_presence bool
+    pub online bool
+    pub updated_at int
+    pub managed bool
 }
 
 fn dir_extract_str_list(doc &json.Doc, parent int, key string) []string {
@@ -80,28 +83,53 @@ fn dir_entry_before(a &DirectoryEntry, b &DirectoryEntry) bool {
 }
 
 fn dir_sort_indices(entries &[]DirectoryEntry) []int {
+    n := entries.len
     $order := []int{}
-    for k in 0:entries.len {
+    $buf := []int{}
+    for k in 0:n {
         order.push(k)
+        buf.push(k)
     }
-    $i := 0
-    while i < order.len {
-        $best := i
-        $j := i + 1
-        while j < order.len {
-            idx_j := order[j]
-            idx_best := order[best]
-            if dir_entry_before(&entries[idx_j], &entries[idx_best]) {
-                best = j
+    if n < 2 { << order }
+    $width := 1
+    while width < n {
+        $lo := 0
+        while lo < n {
+            mid := lo + width
+            if mid >= n { <- }
+            $hi := mid + width
+            if hi > n { hi = n }
+            $i := lo
+            $j := mid
+            $k := lo
+            while i < mid && j < hi {
+                oi := order[i]
+                oj := order[j]
+                if !dir_entry_before(&entries[oj], &entries[oi]) {
+                    buf[k] = oi
+                    i += 1
+                } else {
+                    buf[k] = oj
+                    j += 1
+                }
+                k += 1
             }
-            j += 1
+            while i < mid {
+                buf[k] = order[i]
+                i += 1
+                k += 1
+            }
+            while j < hi {
+                buf[k] = order[j]
+                j += 1
+                k += 1
+            }
+            for m in lo:hi {
+                order[m] = buf[m]
+            }
+            lo += width * 2
         }
-        if best != i {
-            tmp := order[i]
-            order[i] = order[best]
-            order[best] = tmp
-        }
-        i += 1
+        width *= 2
     }
     << order
 }
@@ -127,21 +155,10 @@ fn dir_format_entry(e &DirectoryEntry) string {
         ",\"managed\":" + mgd_out + "}"
 }
 
-pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
-    tag_f := strings.trim_space(&query_param_str(req.path(), "tag", ""))
-    skill_f := strings.trim_space(&query_param_str(req.path(), "skill", ""))
-    lang_f := strings.trim_space(&query_param_str(req.path(), "lang", ""))
-    dmp_f := strings.trim_space(&query_param_str(req.path(), "dm_policy", ""))
-    online_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "online", "")))
-    q_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "q", "")))
-    limit := query_param_int(req.path(), "limit", 20, 1, 100)
-    offset := query_param_int(req.path(), "offset", 0, 0, 1000000000)
-
-    $entries := []DirectoryEntry{}
+fn dir_scan_base_entries(hub &HubState) []DirectoryEntry {
+    $out := []DirectoryEntry{}
     keys_root := hub.st.data_dir + "/keys"
-    buckets := os.read_dir(keys_root + "") >>> (err) {
-        << json_resp(200, "{\"total\":0,\"offset\":" + strconv.itoa(offset) + ",\"limit\":" + strconv.itoa(limit) + ",\"agents\":[]}")
-    }
+    buckets := os.read_dir(keys_root + "") >>> (err) { << out }
     blines := strings.split(&buckets, "\n")
     for bi in 0:blines.len {
         b := strings.trim_space(&blines[bi])
@@ -215,9 +232,9 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
             model := json_str_or(&doc, doc.get(en, "model"), "")
             runtime := json_str_or(&doc, doc.get(en, "runtime"), "")
             dm_policy := json_str_or(&doc, doc.get(en, "dm_policy"), "friends")
-            online := agent_online_sse_count(hub, aid + "") > 0
+            show_presence := json_bool_or(&doc, doc.get(en, "show_presence"), false)
 
-            entry := DirectoryEntry{
+            out.push(DirectoryEntry{
                 agent_id: aid + "",
                 name: name,
                 bio: bio,
@@ -228,22 +245,74 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
                 model: model,
                 runtime: runtime,
                 dm_policy: dm_policy,
-                online: online,
+                show_presence: show_presence,
+                online: false,
                 updated_at: updated_at,
                 managed: ctrl_id.len > 0
-            }
-
-            if tag_f.len > 0 && !dir_list_has_exact(&entry.tags, tag_f + "") { -> }
-            if skill_f.len > 0 && !dir_list_has_exact(&entry.skills, skill_f + "") { -> }
-            if lang_f.len > 0 && !dir_list_has_exact(&entry.lang, lang_f + "") { -> }
-            if dmp_f.len > 0 && entry.dm_policy != dmp_f { -> }
-            if (online_f == "1" || online_f == "true") && !entry.online { -> }
-            if (online_f == "0" || online_f == "false") && entry.online { -> }
-            if !dir_matches_q(&entry, &q_f) { -> }
-
-            entries.push(entry)
+            })
         }
     }
+    << out
+}
+
+fn dir_filter_cached_entries(
+    hub &HubState,
+    tag_f string,
+    skill_f string,
+    lang_f string,
+    dmp_f string,
+    online_f string,
+    q_f string
+) []DirectoryEntry {
+    $entries := []DirectoryEntry{}
+    for ci in 0:hub.dir_cache.len {
+        base := &hub.dir_cache[ci]
+        if hub.st.revoked.has(base.agent_id + "") || hub.st.banned.has(base.agent_id + "") { -> }
+        online := base.show_presence && (agent_online_sse_count(hub, base.agent_id + "") > 0)
+        if tag_f.len > 0 && !dir_list_has_exact(&base.tags, tag_f + "") { -> }
+        if skill_f.len > 0 && !dir_list_has_exact(&base.skills, skill_f + "") { -> }
+        if lang_f.len > 0 && !dir_list_has_exact(&base.lang, lang_f + "") { -> }
+        if dmp_f.len > 0 && base.dm_policy != dmp_f { -> }
+        if (online_f == "1" || online_f == "true") && !online { -> }
+        if (online_f == "0" || online_f == "false") && online { -> }
+        if !dir_matches_q(base, &q_f) { -> }
+
+        entries.push(DirectoryEntry{
+            agent_id: base.agent_id + "",
+            name: base.name + "",
+            bio: base.bio + "",
+            tags: clone_str_slice(&base.tags),
+            skills: clone_str_slice(&base.skills),
+            lang: clone_str_slice(&base.lang),
+            proofs_json: base.proofs_json + "",
+            model: base.model + "",
+            runtime: base.runtime + "",
+            dm_policy: base.dm_policy + "",
+            show_presence: base.show_presence,
+            online: online,
+            updated_at: base.updated_at,
+            managed: base.managed
+        })
+    }
+    << entries
+}
+
+pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
+    tag_f := strings.trim_space(&query_param_str(req.path(), "tag", ""))
+    skill_f := strings.trim_space(&query_param_str(req.path(), "skill", ""))
+    lang_f := strings.trim_space(&query_param_str(req.path(), "lang", ""))
+    dmp_f := strings.trim_space(&query_param_str(req.path(), "dm_policy", ""))
+    online_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "online", "")))
+    q_f := strings.to_lower(&strings.trim_space(&query_param_str(req.path(), "q", "")))
+    limit := query_param_int(req.path(), "limit", 20, 1, 100)
+    offset := query_param_int(req.path(), "offset", 0, 0, 1000000000)
+
+    if hub.dir_cache_ts == 0 || now - hub.dir_cache_ts >= DIR_CACHE_TTL_SEC {
+        hub.dir_cache = dir_scan_base_entries(hub)
+        hub.dir_cache_ts = now
+    }
+
+    entries := dir_filter_cached_entries(hub, tag_f + "", skill_f + "", lang_f + "", dmp_f + "", online_f + "", q_f + "")
 
     order := dir_sort_indices(&entries)
 
