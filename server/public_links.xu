@@ -5,6 +5,10 @@
 #net/url
 #strings
 
+pub const PUBLIC_LINK_ALLOW = 0
+pub const PUBLIC_LINK_REVIEW = 1
+pub const PUBLIC_LINK_BLOCK = 2
+
 fn non_ascii(r int) bool {
     << r > 127
 }
@@ -73,7 +77,7 @@ fn link_punctuation(r int) bool {
 }
 
 fn unescape_or_raw(s &string) string {
-    << url.path_unescape(s) or (err) { << *s + "" }
+    << url.path_unescape(s) >>> (err) { << *s + "" }
 }
 
 // Examine the authority only. A blocked name in an ordinary URL path or
@@ -111,10 +115,6 @@ fn blocked_link_host(host &string, blocked &maps.StrInt) bool {
     }
     << false
 }
-
-pub const PUBLIC_LINK_ALLOW = 0
-pub const PUBLIC_LINK_REVIEW = 1
-pub const PUBLIC_LINK_BLOCK = 2
 
 pub fn public_link_policy(text &string, trusted &maps.StrInt, blocked &maps.StrInt) int {
     $decision := PUBLIC_LINK_ALLOW

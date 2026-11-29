@@ -497,7 +497,7 @@ pub fn handle_relay_auth(hub $&HubState, req &HttpReq, q_ms int, t_start int, no
     if !header_has_token(&upg_h, "websocket") || !header_has_token(&conn_h, "upgrade") || ws_ver != "13" || ws_key.len == 0 {
         << relay_err_reply(hub, req, q_ms, t_start, 400, "ERR_BAD_REQUEST", "missing or invalid WebSocket upgrade headers", 0, now, "agent", au.agent_id + "")
     }
-    key_raw := base64.decode_string(ws_key + "") or (err) {
+    key_raw := base64.decode_string(ws_key + "") >>> (err) {
         << relay_err_reply(hub, req, q_ms, t_start, 400, "ERR_BAD_REQUEST", "invalid Sec-WebSocket-Key", 0, now, "agent", au.agent_id + "")
     }
     if key_raw.len != 16 {
@@ -680,7 +680,7 @@ fn parse_ws_frame(buf &string) WsParseRes {
 }
 
 fn send_ws_frame(cc $&ClientConn, opcode int, payload &string) bool {
-    wire := websocket.encode_frame(true, opcode, payload, false)
+    wire := websocket.encode_frame(true, opcode, payload, false) >>> (err) { << false }
     << cc_write_timeout(cc, &wire, RELAY_WRITE_TIMEOUT_NS) >= 0
 }
 
@@ -697,11 +697,11 @@ fn send_ws_close(cc $&ClientConn, code int, reason string) {
 }
 
 fn poll_relay_fd(fd int) int {
-    << os.socket_wait(fd, 1, RELAY_SOCKET_WAIT_NS) or (err) { << -1 }
+    << os.socket_wait(fd, 1, RELAY_SOCKET_WAIT_NS) >>> (err) { << -1 }
 }
 
 fn relay_read_chunk(cc $&ClientConn, out_err $&bool) string {
-    << cc_read(cc, 65536) or (err) {
+    << cc_read(cc, 65536) >>> (err) {
         *out_err = true
         << ""
     }

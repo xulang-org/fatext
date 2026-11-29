@@ -29,7 +29,7 @@ fn dir_extract_str_list(doc &json.Doc, parent int, key string) []string {
     for i in 0:cnt {
         el := doc.at(node, i)
         if doc.is_string(el) {
-            v := doc.as_string(el) or (err) { -> }
+            v := doc.as_string(el) >>> (err) { -> }
             if v.len > 0 { out.push(v) }
         }
     }
@@ -137,7 +137,7 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
 
     $entries := []DirectoryEntry{}
     keys_root := hub.st.data_dir + "/keys"
-    buckets := os.read_dir(keys_root + "") or (err) {
+    buckets := os.read_dir(keys_root + "") >>> (err) {
         << json_resp(200, "{\"total\":0,\"offset\":" + strconv.itoa(offset) + ",\"limit\":" + strconv.itoa(limit) + ",\"agents\":[]}")
     }
     blines := strings.split(&buckets, "\n")
@@ -145,7 +145,7 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
         b := strings.trim_space(&blines[bi])
         if b.len != 2 { -> }
         bdir := keys_root + "/" + b
-        files := os.read_dir(bdir + "") or (err) { -> }
+        files := os.read_dir(bdir + "") >>> (err) { -> }
         flines := strings.split(&files, "\n")
         for fi in 0:flines.len {
             fn_s := strings.trim_space(&flines[fi])
@@ -154,7 +154,7 @@ pub fn handle_agents_directory(hub $&HubState, req &HttpReq, now int) HttpResp {
             if !is_valid_agent_id(aid + "") { -> }
             if hub.st.revoked.has(aid + "") || hub.st.banned.has(aid + "") { -> }
 
-            raw := os.read(bdir + "/" + fn_s) or (err) { -> }
+            raw := os.read(bdir + "/" + fn_s) >>> (err) { -> }
             if raw.len == 0 { -> }
             doc := json.parse(&raw)
             if !doc.ok() || !doc.is_dict(doc.root()) { -> }

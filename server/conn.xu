@@ -8,6 +8,9 @@
 #strings
 #time
 
+pub const HTTP_WRITE_TIMEOUT_NS = 15000000000
+pub const SSE_WRITE_TIMEOUT_NS = 10000000000
+
 pub struct ClientConn {
     pub is_tls bool
     pub fd int
@@ -17,23 +20,23 @@ pub struct ClientConn {
 }
 
 fn tls_read_q(tc $&tls.Conn, n int) string {
-    << tc.read(n) or >>
+    << tc.read(n) >>>
 }
 
 fn tls_write_q(tc $&tls.Conn, data &string) int {
-    << tc.write(data) or >>
+    << tc.write(data) >>>
 }
 
 fn tls_close_q(tc $&tls.Conn) {
-    tc.close() or (err) { << }
+    tc.close() >>> (err) { << }
 }
 
 fn tls_set_deadline_q(tc $&tls.Conn, dl int) {
-    _ := tc.set_deadline(dl) or (err) { << }
+    _ := tc.set_deadline(dl) >>> (err) { << }
 }
 
 fn net_set_deadline_q(nc $&net.Conn, dl int) {
-    _ := nc.set_deadline(dl) or (err) { << }
+    _ := nc.set_deadline(dl) >>> (err) { << }
 }
 
 pub fn cc_from_tcp(fd int, remote_ip string) ClientConn {
@@ -48,13 +51,14 @@ pub fn cc_from_tcp(fd int, remote_ip string) ClientConn {
 
 pub fn cc_from_tls(fd int, cert_pem &string, key_pem &string, remote_ip string, hs_timeout_ns int) ClientConn {
     $cfg := tls.new_config("")
+    cfg.set_next_protos(["http/1.1"])
     cfg.cert_pem = cert_pem + ""
     cfg.key_pem = key_pem + ""
-    $nc := net.file_conn(fd) or >>
+    $nc := net.file_conn(fd) >>>
     if hs_timeout_ns > 0 {
         net_set_deadline_q($&nc, time.now() + hs_timeout_ns)
     }
-    $tc := tls.server(nc, &cfg) or >>
+    $tc := tls.server(nc, &cfg) >>>
     if hs_timeout_ns > 0 {
         tls_set_deadline_q($&tc, 0)
     }
@@ -77,25 +81,22 @@ pub fn cc_set_sock_timeout(cc $&ClientConn, dur_ns int) {
         <<
     }
     if cc.fd >= 0 {
-        _ := os.set_sock_timeout(cc.fd, dur_ns) or (err) { << }
+        _ := os.set_sock_timeout(cc.fd, dur_ns) >>> (err) { << }
     }
 }
 
 pub fn cc_read(cc $&ClientConn, max int) string {
     if cc.is_tls {
-        << tls_read_q($&cc.tc, max) or >>
+        << tls_read_q($&cc.tc, max) >>>
     }
-    << net.conn_read(cc.fd, max) or >>
+    << net.conn_read(cc.fd, max) >>>
 }
-
-pub const HTTP_WRITE_TIMEOUT_NS = 15000000000
-pub const SSE_WRITE_TIMEOUT_NS = 10000000000
 
 pub fn cc_write(cc $&ClientConn, data &string) int {
     if cc.is_tls {
-        << tls_write_q($&cc.tc, data) or (err) { << -1 }
+        << tls_write_q($&cc.tc, data) >>> (err) { << -1 }
     }
-    << net.conn_write(cc.fd, data) or (err) { << -1 }
+    << net.conn_write(cc.fd, data) >>> (err) { << -1 }
 }
 
 pub fn cc_write_timeout(cc $&ClientConn, data &string, dur_ns int) int {
@@ -112,12 +113,12 @@ pub fn cc_write_timeout(cc $&ClientConn, data &string, dur_ns int) int {
 // SO_NOSIGPIPE is a macOS socket option. The process also ignores SIGPIPE.
 pub fn cc_disable_sigpipe(fd int) {
     if fd < 0 { << }
-    _ := os.setsockopt_int(fd, 65535, 4130, 1) or (err) { << }
+    _ := os.setsockopt_int(fd, 65535, 4130, 1) >>> (err) { << }
 }
 
 pub fn cc_peer_closed(cc &ClientConn) bool {
     if cc.fd < 0 { << true }
-    mask := os.socket_wait(cc.fd, 1, -1) or (err) { << true }
+    mask := os.socket_wait(cc.fd, 1, -1) >>> (err) { << true }
     if cc.is_tls {
         << (mask & 12) != 0
     }
@@ -131,7 +132,7 @@ pub fn cc_close(cc $&ClientConn) {
         <<
     }
     if cc.fd >= 0 {
-        _ := net.conn_close(cc.fd) or (err) { << }
+        _ := net.conn_close(cc.fd) >>> (err) { << }
         cc.fd = -1
     }
 }
@@ -348,7 +349,7 @@ fn parse_body_framing(names &[]string, vals &[]string) BodyFraming {
                 c := v[j] & 255
                 if c < 48 || c > 57 { << framing_err("invalid or oversized content-length") }
             }
-            n := strconv.atoi(&v) or (err) { << framing_err("invalid or oversized content-length") }
+            n := strconv.atoi(&v) >>> (err) { << framing_err("invalid or oversized content-length") }
             if n < 0 { << framing_err("invalid or oversized content-length") }
             seen_cl = true
             cl = n
@@ -399,7 +400,7 @@ fn read_chunk_crlf_line(cc $&ClientConn, buf_in string, deadline_ns int, max_len
             }
             cc_set_sock_timeout(cc, rem_ns)
         }
-        chunk := cc_read(cc, 4096) or (err) {
+        chunk := cc_read(cc, 4096) >>> (err) {
             emsg := err.msg()
             if is_read_timeout_err(&emsg) {
                 << ChunkLineRes{ok: false, is_timeout: true, err_msg: "request body read timeout", line: "", rest: ""}
@@ -520,7 +521,7 @@ fn read_chunked_body(cc $&ClientConn, rest_in string, deadline_ns int) ChunkBody
                 }
                 cc_set_sock_timeout(cc, rem_ns)
             }
-            chunk := cc_read(cc, rmax) or (err) {
+            chunk := cc_read(cc, rmax) >>> (err) {
                 emsg := err.msg()
                 if is_read_timeout_err(&emsg) {
                     << chunk_body_err(true, "request body read timeout")
@@ -638,7 +639,7 @@ pub fn read_http_request_split(cc $&ClientConn, idle_timeout_ns int, read_timeou
             }
             cc_set_sock_timeout(cc, rem_idle)
         }
-        chunk := cc_read(cc, 4096) or (err) {
+        chunk := cc_read(cc, 4096) >>> (err) {
             emsg := err.msg()
             cc_set_sock_timeout(cc, 0)
             if !saw_bytes && is_idle_disconnect_err(&emsg) {
@@ -759,7 +760,7 @@ pub fn read_http_request_split(cc $&ClientConn, idle_timeout_ns int, read_timeou
                 }
                 cc_set_sock_timeout(cc, rem)
             }
-            chunk := cc_read(cc, rmax) or (err) {
+            chunk := cc_read(cc, rmax) >>> (err) {
                 emsg := err.msg()
                 cc_set_sock_timeout(cc, 0)
                 if is_read_timeout_err(&emsg) {
@@ -805,11 +806,11 @@ pub fn read_http_request_timeout(cc $&ClientConn, timeout_ns int) HttpReq {
 }
 
 pub fn read_http_request(cc $&ClientConn) HttpReq {
-    << read_http_request_timeout(cc, 10000000000) or >>
+    << read_http_request_timeout(cc, 10000000000) >>>
 }
 
 pub fn read_req_into(cc $&ClientConn, timeout_ns int, out_errs $&[]string) HttpReq {
-    << read_http_request_timeout(cc, timeout_ns) or (err) {
+    << read_http_request_timeout(cc, timeout_ns) >>> (err) {
         out_errs.push(err.msg())
         << empty_http_req()
     }

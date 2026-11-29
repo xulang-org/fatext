@@ -76,7 +76,7 @@ fn is_lower_hex64(s &string) bool {
 }
 
 fn is_valid_x25519_b64(s &string) bool {
-    raw := base64.decode_string(*s + "") or (err) { << false }
+    raw := base64.decode_string(*s + "") >>> (err) { << false }
     if raw.len != 32 { << false }
     << base64.encode_to_string(raw) == *s
 }
@@ -153,7 +153,7 @@ pub fn handle_ctl_pair_open(hub $&HubState, req &HttpReq, now int) HttpResp {
         << err_resp(400, "ERR_BAD_REQUEST", "missing c_xpub_sig", 0, 0, 0)
     }
 
-    pk := parse_spki_rsa_pem(&au.agent.pub_pem) or (err) {
+    pk := parse_spki_rsa_pem(&au.agent.pub_pem) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "controller key invalid", 0, 0, 0)
     }
     sign_msg := "fatext-pair-v1\nopen\n" + au.agent_id + "\n" + pair_id + "\n" + c_xpub + "\n" + strconv.itoa(expires_at)
@@ -285,7 +285,7 @@ pub fn handle_ctl_pair_deliver(hub $&HubState, req &HttpReq, pair_id string, now
     r := doc.root()
     iv_b64 := strings.trim_space(&json_str_or(&doc, doc.get(r, "iv"), ""))
     ct_b64 := strings.trim_space(&json_str_or(&doc, doc.get(r, "ct"), ""))
-    iv_raw := base64.decode_string(iv_b64 + "") or (err) {
+    iv_raw := base64.decode_string(iv_b64 + "") >>> (err) {
         << err_resp(400, "ERR_BAD_REQUEST", "invalid iv base64", 0, 0, 0)
     }
     if iv_raw.len != 12 {
@@ -294,7 +294,7 @@ pub fn handle_ctl_pair_deliver(hub $&HubState, req &HttpReq, pair_id string, now
     if ct_b64.len == 0 || ct_b64.len > PAIR_MAX_ENVELOPE_BYTES {
         << err_resp(400, "ERR_BAD_REQUEST", "ciphertext empty or exceeds size limit", 0, 0, 0)
     }
-    ct_raw := base64.decode_string(ct_b64 + "") or (err) {
+    ct_raw := base64.decode_string(ct_b64 + "") >>> (err) {
         << err_resp(400, "ERR_BAD_REQUEST", "invalid ct base64", 0, 0, 0)
     }
     if ct_raw.len < 16 {

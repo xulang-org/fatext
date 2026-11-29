@@ -40,9 +40,9 @@ fn read_case_decision(st &State, date string, id string) CaseDecision {
 
 fn save_case_decision(st &State, date string, id string, d &CaseDecision) bool {
     dir := moderation_dir(st) + "/decisions/" + date
-    os.mkdir_all(dir + "") or (err) { << false }
+    os.mkdir_all(dir + "") >>> (err) { << false }
     body := decision_json(d)
-    write_atomic_mode(dir + "/" + id + ".json", &body, 384) or (err) { << false }
+    write_atomic_mode(dir + "/" + id + ".json", &body, 384) >>> (err) { << false }
     << true
 }
 
@@ -54,7 +54,7 @@ fn case_date_retained(st &State, date &string, now int) bool {
 }
 
 fn mint_report_token() string {
-    bytes := rand.read(32) or (err) { << "" }
+    bytes := rand.read(32) >>> (err) { << "" }
     << hex.encode_to_string(bytes)
 }
 
@@ -177,7 +177,7 @@ pub fn handle_guest_report_decision(hub $&HubState, req &HttpReq, date string, i
 }
 
 fn read_notice_history(path string) string {
-    content := os.read(path) or (err) {
+    content := os.read(path) >>> (err) {
         if os.is_not_exist(err.msg()) { << "" }
         >> err
     }
@@ -187,16 +187,16 @@ fn read_notice_history(path string) string {
 fn write_moderation_notice(hub $&HubState, aid string, body &string, now int) bool {
     if !is_valid_agent_id(aid + "") { << false }
     dir := moderation_dir(&hub.st) + "/notices/" + utc_date_from_unix(now)
-    ensure_dir_mode(dir + "", 448) or (err) { << false }
+    ensure_dir_mode(dir + "", 448) >>> (err) { << false }
     path := dir + "/" + aid + ".jsonl"
-    previous := read_notice_history(path + "") or (err) { << false }
+    previous := read_notice_history(path + "") >>> (err) { << false }
     prev_lines := strings.split(&previous, "\n")
     for i in 0:prev_lines.len {
         if prev_lines[i] == *body { << true }
     }
     line := *body + "\n"
     content := previous + line
-    write_atomic_mode(path, &content, 384) or (err) { << false }
+    write_atomic_mode(path, &content, 384) >>> (err) { << false }
     _ := hub_push_to_agent(hub, aid, "moderation_notice", body)
     << true
 }
@@ -249,7 +249,7 @@ fn record_moderation_notice(hub $&HubState, aid string, body &string, at int, no
 }
 
 fn moderation_path_is_link(path string) bool {
-    _ := os.readlink(path) or (err) { << false }
+    _ := os.readlink(path) >>> (err) { << false }
     << true
 }
 
@@ -268,10 +268,10 @@ fn purge_moderation_day_buckets(root string, cutoff &string) int {
         for j in 0:names.len {
             name := names[j] + ""
             if name.len == 0 || name == "." || name == ".." || strings.contains(&name, "/") { -> }
-            _ := os.remove(dir + "/" + name) or (err) { -> }
+            _ := os.remove(dir + "/" + name) >>> (err) { -> }
             deleted += 1
         }
-        _ := os.remove(dir + "") or (err) { -> }
+        _ := os.remove(dir + "") >>> (err) { -> }
     }
     << deleted
 }
@@ -295,9 +295,9 @@ pub fn purge_moderation_records(data_dir string, today string, days int, now int
             if !is_valid_sha256_hex(&names[i]) { -> }
             path := approvals + "/" + names[i]
             raw := read_file_or_empty(path + "")
-            expiration := strconv.atoi(&raw) or (err) { -> }
+            expiration := strconv.atoi(&raw) >>> (err) { -> }
             if expiration > now { -> }
-            _ := os.remove(path) or (err) { -> }
+            _ := os.remove(path) >>> (err) { -> }
             deleted += 1
         }
     }

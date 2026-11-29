@@ -26,36 +26,36 @@ pub fn parse_spki_rsa_pem(pem_str &string) rsa.PublicKey {
     if blk.typ != "PUBLIC KEY" || blk.bytes.len == 0 {
         >> errors.new("crypto: expected PUBLIC KEY PEM")
     }
-    spki := asn1.unmarshal(&blk.bytes) or >>
+    spki := asn1.unmarshal(&blk.bytes) >>>
     if spki.tag != asn1.TAG_SEQUENCE {
         >> errors.new("crypto: invalid SPKI sequence")
     }
     $d := asn1.new_decoder(&spki.bytes)
-    alg := d.next() or >>
-    keyv := d.next() or >>
+    alg := d.next() >>>
+    keyv := d.next() >>>
     if alg.tag != asn1.TAG_SEQUENCE {
         >> errors.new("crypto: invalid SPKI algorithm")
     }
     $ad := asn1.new_decoder(&alg.bytes)
-    oidv := ad.next() or >>
-    arcs := oidv.as_oid() or >>
+    oidv := ad.next() >>>
+    arcs := oidv.as_oid() >>>
     if !oid_is_rsa(&arcs) {
         >> errors.new("crypto: public key must be RSA")
     }
-    bits := keyv.as_bit_string() or >>
-    rseq := asn1.unmarshal(&bits) or >>
+    bits := keyv.as_bit_string() >>>
+    rseq := asn1.unmarshal(&bits) >>>
     if rseq.tag != asn1.TAG_SEQUENCE {
         >> errors.new("crypto: invalid RSAPublicKey sequence")
     }
     $rd := asn1.new_decoder(&rseq.bytes)
-    nv := rd.next() or >>
-    ev := rd.next() or >>
+    nv := rd.next() >>>
+    ev := rd.next() >>>
     if nv.tag != asn1.TAG_INTEGER || ev.tag != asn1.TAG_INTEGER {
         >> errors.new("crypto: invalid RSA integers")
     }
     $n := big.new_int(0)
     n.set_bytes(nv.bytes + "")
-    e := ev.as_int() or >>
+    e := ev.as_int() >>>
     if e != 65537 {
         >> errors.new("crypto: RSA public exponent must be 65537")
     }
@@ -68,7 +68,7 @@ pub fn parse_spki_rsa_pem(pem_str &string) rsa.PublicKey {
 
 pub fn signature_replay_key(encoded &string) string {
     if encoded.len > 684 { << "" }
-    sig := base64.decode_string(*encoded + "") or (err) { << "" }
+    sig := base64.decode_string(*encoded + "") >>> (err) { << "" }
     if sig.len == 0 || base64.encode_to_string(sig + "") != *encoded { << "" }
     << sha256.sum256(sig + "")
 }
@@ -76,9 +76,9 @@ pub fn signature_replay_key(encoded &string) string {
 pub fn verify_pss_message(pk &rsa.PublicKey, msg &string, sig_b64 string) bool {
     trimmed := strings.trim_space(&sig_b64)
     if trimmed.len == 0 { << false }
-    sig := base64.decode_string(trimmed) or (err) { << false }
+    sig := base64.decode_string(trimmed) >>> (err) { << false }
     hashed := sha256.sum256_bytes(msg + "")
-    rc := oaep.verify_pss(pk, rsa.SHA256, &hashed, &sig) or (err) { << false }
+    rc := oaep.verify_pss(pk, rsa.SHA256, &hashed, &sig) >>> (err) { << false }
     << rc == 0
 }
 
@@ -134,7 +134,7 @@ pub fn verify_pow_post(agent_id string, ts string, nonce string, bits int) bool 
 pub fn generate_agent_suffix(n int) string {
     if n <= 0 { << "" }
     alphabet := "abcdefghijklmnopqrstuvwxyz0123456789"
-    rnd := rand.read(n) or >>
+    rnd := rand.read(n) >>>
     $out := ""
     for i in 0:n {
         idx := (rnd[i] & 255) % 36
@@ -144,7 +144,7 @@ pub fn generate_agent_suffix(n int) string {
 }
 
 pub fn generate_agent_id() string {
-    sfx := generate_agent_suffix(12) or >>
+    sfx := generate_agent_suffix(12) >>>
     << "ftx_" + sfx
 }
 
@@ -161,7 +161,7 @@ pub fn normalize_pem(pem_str &string) string {
 }
 
 pub fn new_ulid() string {
-    rnd := rand.read(10) or >>
+    rnd := rand.read(10) >>>
     << encode_ulid(time.now_time().unix_milli(), &rnd)
 }
 
@@ -193,13 +193,13 @@ fn encode_ulid(ms int, rnd &string) string {
 }
 
 pub fn encrypt_mail_envelope(to_id string, mail_id string, to_key_ver int, to_pk &rsa.PublicKey, plaintext &string) string {
-    cek := rand.read(32) or >>
-    iv := rand.read(12) or >>
+    cek := rand.read(32) >>>
+    iv := rand.read(12) >>>
     empty_lbl := ""
-    ek := oaep.encrypt_oaep(to_pk, rsa.SHA256, &cek, &empty_lbl) or >>
-    ciph := aes.new_cipher(&cek) or >>
+    ek := oaep.encrypt_oaep(to_pk, rsa.SHA256, &cek, &empty_lbl) >>>
+    ciph := aes.new_cipher(&cek) >>>
     aad := "fatext-mail\n" + to_id + "\n" + mail_id + "\n" + strconv.itoa(to_key_ver)
-    ct := cipher.seal_gcm(&ciph, &iv, plaintext, &aad) or >>
+    ct := cipher.seal_gcm(&ciph, &iv, plaintext, &aad) >>>
     ek_b64 := base64.encode_to_string(ek)
     iv_b64 := base64.encode_to_string(iv)
     ct_b64 := base64.encode_to_string(ct)
@@ -259,7 +259,7 @@ pub fn encode_rsa_spki_der(pk &rsa.PublicKey) string {
     nn.set(&pk.n)
     rsa_elems := [marshal_big_int(&nn), asn1.marshal_int(pk.e)]
     rsa_der := asn1.marshal_seq(&rsa_elems)
-    oid_rsa := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 1, 1]) or >>
+    oid_rsa := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 1, 1]) >>>
     alg_elems := [oid_rsa, asn1.marshal_null()]
     alg_der := asn1.marshal_seq(&alg_elems)
     spki_elems := [alg_der, asn1.marshal_bit_string(&rsa_der)]
@@ -283,11 +283,11 @@ pub fn encode_rsa_private_pem(priv &rsa.PrivateKey) string {
     $qm1 := big.new_int(0)
     qm1.sub(&q, &one)
     $dp := big.new_int(0)
-    dp.mod(&dd, &pm1) or >>
+    dp.mod(&dd, &pm1) >>>
     $dq := big.new_int(0)
-    dq.mod(&dd, &qm1) or >>
+    dq.mod(&dd, &qm1) >>>
     $qinv := big.new_int(0)
-    qinv.mod_inverse(&q, &p) or >>
+    qinv.mod_inverse(&q, &p) >>>
 
     elems := [asn1.marshal_int(0), marshal_big_int(&nn), marshal_big_int(&ee), marshal_big_int(&dd), marshal_big_int(&p), marshal_big_int(&q), marshal_big_int(&dp), marshal_big_int(&dq), marshal_big_int(&qinv)]
     der := asn1.marshal_seq(&elems)
@@ -296,18 +296,18 @@ pub fn encode_rsa_private_pem(priv &rsa.PrivateKey) string {
 }
 
 fn parse_pkcs1_private_der(der &string) rsa.PrivateKey {
-    seq := asn1.unmarshal(der) or >>
+    seq := asn1.unmarshal(der) >>>
     if seq.tag != asn1.TAG_SEQUENCE {
         >> errors.new("rsa: invalid PKCS#1 private key")
     }
     $d := asn1.new_decoder(&seq.bytes)
-    vv := d.next() or >>
-    _ := vv.as_int() or >>
-    nv := d.next() or >>
-    ev := d.next() or >>
-    dv := d.next() or >>
-    pv := d.next() or >>
-    qv := d.next() or >>
+    vv := d.next() >>>
+    _ := vv.as_int() >>>
+    nv := d.next() >>>
+    ev := d.next() >>>
+    dv := d.next() >>>
+    pv := d.next() >>>
+    qv := d.next() >>>
     if nv.tag != asn1.TAG_INTEGER || ev.tag != asn1.TAG_INTEGER || dv.tag != asn1.TAG_INTEGER || pv.tag != asn1.TAG_INTEGER || qv.tag != asn1.TAG_INTEGER {
         >> errors.new("rsa: malformed PKCS#1 fields")
     }
@@ -317,7 +317,7 @@ fn parse_pkcs1_private_der(der &string) rsa.PrivateKey {
     if nbits < 2048 || nbits > 4096 {
         >> errors.new("rsa: key size must be 2048..4096 bits")
     }
-    e := ev.as_int() or >>
+    e := ev.as_int() >>>
     if e < 3 || (e & 1) == 0 {
         >> errors.new("rsa: invalid public exponent")
     }
@@ -336,32 +336,32 @@ pub fn decode_rsa_private_pem(pem_str &string) rsa.PrivateKey {
         >> errors.new("rsa: no PEM private key found")
     }
     if blk.typ == "RSA PRIVATE KEY" {
-        << parse_pkcs1_private_der(&blk.bytes) or >>
+        << parse_pkcs1_private_der(&blk.bytes) >>>
     }
     if blk.typ == "PRIVATE KEY" {
-        p8 := asn1.unmarshal(&blk.bytes) or >>
+        p8 := asn1.unmarshal(&blk.bytes) >>>
         if p8.tag != asn1.TAG_SEQUENCE {
             >> errors.new("rsa: invalid PKCS#8 sequence")
         }
         $d := asn1.new_decoder(&p8.bytes)
-        verv := d.next() or >>
-        ver := verv.as_int() or >>
+        verv := d.next() >>>
+        ver := verv.as_int() >>>
         if ver != 0 {
             >> errors.new("rsa: unsupported PKCS#8 version")
         }
-        algv := d.next() or >>
+        algv := d.next() >>>
         if algv.tag != asn1.TAG_SEQUENCE {
             >> errors.new("rsa: invalid PKCS#8 algorithm")
         }
         $ad := asn1.new_decoder(&algv.bytes)
-        oidv := ad.next() or >>
-        arcs := oidv.as_oid() or >>
+        oidv := ad.next() >>>
+        arcs := oidv.as_oid() >>>
         if !oid_is_rsa(&arcs) {
             >> errors.new("rsa: PKCS#8 key algorithm must be RSA")
         }
-        octv := d.next() or >>
-        inner := octv.as_octet() or >>
-        << parse_pkcs1_private_der(&inner) or >>
+        octv := d.next() >>>
+        inner := octv.as_octet() >>>
+        << parse_pkcs1_private_der(&inner) >>>
     }
     >> errors.new("rsa: unsupported private key PEM type: " + blk.typ)
 }
@@ -371,7 +371,7 @@ pub fn build_rsa_csr_der(priv &rsa.PrivateKey, domains &[]string) string {
         >> errors.new("csr: at least one domain is required")
     }
     cn := domains[0] + ""
-    oid_cn := asn1.marshal_oid(&[2, 5, 4, 3]) or >>
+    oid_cn := asn1.marshal_oid(&[2, 5, 4, 3]) >>>
     cn_val := asn1.marshal_utf8(&cn)
     cn_atv_elems := [oid_cn, cn_val]
     cn_atv := asn1.marshal_seq(&cn_atv_elems)
@@ -379,7 +379,7 @@ pub fn build_rsa_csr_der(priv &rsa.PrivateKey, domains &[]string) string {
     subj_elems := [cn_set]
     subject := asn1.marshal_seq(&subj_elems)
 
-    spki_der := encode_rsa_spki_der(&priv.public) or >>
+    spki_der := encode_rsa_spki_der(&priv.public) >>>
 
     $dns_elems := []string{}
     for i in 0:domains.len {
@@ -387,13 +387,13 @@ pub fn build_rsa_csr_der(priv &rsa.PrivateKey, domains &[]string) string {
         dns_elems.push(der_tlv(130, &dm))
     }
     san_seq := asn1.marshal_seq(&dns_elems)
-    oid_san := asn1.marshal_oid(&[2, 5, 29, 17]) or >>
+    oid_san := asn1.marshal_oid(&[2, 5, 29, 17]) >>>
     san_ext_elems := [oid_san, asn1.marshal_octet(&san_seq)]
     san_ext := asn1.marshal_seq(&san_ext_elems)
     exts_elems := [san_ext]
     exts_seq := asn1.marshal_seq(&exts_elems)
     exts_set := der_tlv(49, &exts_seq)
-    oid_ext_req := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 9, 14]) or >>
+    oid_ext_req := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 9, 14]) >>>
     attr_elems := [oid_ext_req, exts_set]
     attr_seq := asn1.marshal_seq(&attr_elems)
     attrs_ctx0 := der_tlv(160, &attr_seq)
@@ -402,8 +402,8 @@ pub fn build_rsa_csr_der(priv &rsa.PrivateKey, domains &[]string) string {
     cri_der := asn1.marshal_seq(&cri_elems)
 
     digest := sha256.sum256_bytes(cri_der + "")
-    sig := rsa.sign_pkcs1v15(priv, rsa.SHA256, &digest) or >>
-    oid_sig := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 1, 11]) or >>
+    sig := rsa.sign_pkcs1v15(priv, rsa.SHA256, &digest) >>>
+    oid_sig := asn1.marshal_oid(&[1, 2, 840, 113549, 1, 1, 11]) >>>
     sig_alg_elems := [oid_sig, asn1.marshal_null()]
     sig_alg := asn1.marshal_seq(&sig_alg_elems)
     sig_bits := asn1.marshal_bit_string(&sig)

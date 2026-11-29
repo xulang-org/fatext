@@ -30,7 +30,7 @@ fn is_posting_mode(mode &string) bool {
 // first launch. The archive directories and moderation state belong to the server.
 pub fn fresh_public_store(st &State) bool {
     for suffix in ["/public/threads", "/public/channels", "/moderation", "/keys/revoked.jsonl"] {
-        _ := os.stat(st.data_dir + suffix) or (err) {
+        _ := os.stat(st.data_dir + suffix) >>> (err) {
             if os.is_not_exist(err.msg()) { -> }
             << false
         }
@@ -40,9 +40,9 @@ pub fn fresh_public_store(st &State) bool {
 }
 
 fn load_hidden_messages(path string, fresh bool) string {
-    raw := os.read(path + "") or (err) {
+    raw := os.read(path + "") >>> (err) {
         if !fresh || !os.is_not_exist(err.msg()) { << "" }
-        write_atomic_mode(path + "", &"[]\n", 416) or (write_err) { << "" }
+        write_atomic_mode(path + "", &"[]\n", 416) >>> (write_err) { << "" }
         << "[]"
     }
     << raw
@@ -50,7 +50,7 @@ fn load_hidden_messages(path string, fresh bool) string {
 
 pub fn init_public_moderation(st $&State, default_mode string, fresh bool) {
     dir := moderation_dir(st)
-    os.mkdir_all(dir + "") or (err) { << }
+    os.mkdir_all(dir + "") >>> (err) { << }
     troot := st.data_dir + "/public/threads"
     bdirs := read_dir_or_empty(troot + "")
     if bdirs.len > 0 {
@@ -84,7 +84,7 @@ pub fn init_public_moderation(st $&State, default_mode string, fresh bool) {
     }
     st.public_visibility_ready = true
 
-    cfg := os.read(dir + "/posting.json") or (err) {
+    cfg := os.read(dir + "/posting.json") >>> (err) {
         if os.is_not_exist(err.msg()) && is_posting_mode(&default_mode) {
             st.public_posting_mode = default_mode
         }
@@ -189,7 +189,7 @@ pub fn handle_public_posting_admin(hub $&HubState, req &HttpReq, method string, 
         ids = clone_str_slice(&list.ids)
     }
     body := "{\"mode\":" + json.quote(&mode) + ",\"allowed_agent_ids\":" + encode_string_list(&ids) + "}\n"
-    write_atomic_mode(moderation_dir(&hub.st) + "/posting.json", &body, 416) or (err) {
+    write_atomic_mode(moderation_dir(&hub.st) + "/posting.json", &body, 416) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "could not save posting policy", 0, 0, 0)
     }
     hub.st.public_posting_mode = mode + ""
@@ -240,7 +240,7 @@ pub fn handle_message_visibility_admin(hub $&HubState, req &HttpReq, thread stri
     }
     if action == "hide" { hidden.push(message + "") }
     body := encode_string_list(&hidden) + "\n"
-    write_atomic_mode(moderation_dir(&hub.st) + "/hidden.json", &body, 416) or (err) {
+    write_atomic_mode(moderation_dir(&hub.st) + "/hidden.json", &body, 416) >>> (err) {
         << err_resp(500, "ERR_INTERNAL", "could not save message visibility", 0, 0, 0)
     }
     $updated := maps.new_str_int()
@@ -305,11 +305,11 @@ fn report_path(st &State, date string, id string) string {
 }
 
 fn save_report(st &State, date string, body &string) string {
-    ulid := new_ulid() or (err) { << "" }
+    ulid := new_ulid() >>> (err) { << "" }
     id := "rpt_" + ulid
     dir := moderation_dir(st) + "/reports/" + date
-    os.mkdir_all(dir) or (err) { << "" }
-    write_atomic_mode(report_path(st, date + "", id + ""), body, 384) or (err) { << "" }
+    os.mkdir_all(dir) >>> (err) { << "" }
+    write_atomic_mode(report_path(st, date + "", id + ""), body, 384) >>> (err) { << "" }
     << id
 }
 
@@ -448,7 +448,7 @@ pub fn handle_report_priority_admin(hub $&HubState, req &HttpReq, date string, i
         << err_resp(400, "ERR_BAD_REQUEST", "priority must be low, medium, or high and reason must be a short code", 0, 0, 0)
     }
     path := report_path(&hub.st, date, id + "")
-    raw := os.read(path + "") or (err) { << err_resp(404, "ERR_NOT_FOUND", "report not found", 0, 0, 0) }
+    raw := os.read(path + "") >>> (err) { << err_resp(404, "ERR_NOT_FOUND", "report not found", 0, 0, 0) }
     report := json.parse(&raw)
     root := report.root()
     if !report.ok() || !report.is_dict(root) { << err_resp(500, "ERR_INTERNAL", "report record is invalid", 0, 0, 0) }
@@ -463,7 +463,7 @@ pub fn handle_report_priority_admin(hub $&HubState, req &HttpReq, date string, i
             fields.push(json.quote(&key) + ":" + value)
         }
         saved := "{" + strings.join(fields, ",") + "}\n"
-        write_atomic_mode(path, &saved, 384) or (err) { << err_resp(500, "ERR_INTERNAL", "could not save report priority", 0, 0, 0) }
+        write_atomic_mode(path, &saved, 384) >>> (err) { << err_resp(500, "ERR_INTERNAL", "could not save report priority", 0, 0, 0) }
         log_admin_action(hub, req, now, "moderation_priority_" + priority, id + "", reason)
     }
     << json_resp(200, "{\"priority\":" + json.quote(&priority) + "}")
@@ -477,7 +477,7 @@ pub fn handle_report_admin(st &State, req &HttpReq, now int) HttpResp {
         << err_resp(400, "ERR_BAD_REQUEST", "invalid date or receipt", 0, 0, 0)
     }
     if id.len > 0 {
-        raw := os.read(report_path(st, date + "", id + "")) or (err) {
+        raw := os.read(report_path(st, date + "", id + "")) >>> (err) {
             << err_resp(404, "ERR_NOT_FOUND", "report not found", 0, 0, 0)
         }
         report := json.parse(&raw)

@@ -42,7 +42,7 @@ fn dm_queue_item_path(st &State, agent_id string, dm_id string) string {
 }
 
 fn dm_remove_quiet(path string) bool {
-    _ := os.remove(path + "") or (err) { << false }
+    _ := os.remove(path + "") >>> (err) { << false }
     << true
 }
 
@@ -64,7 +64,7 @@ fn sort_dm_filenames_asc(fnames $&[]string) {
 
 fn load_valid_dm_queue(qdir string, now int) []DmQueueEntry {
     $out := []DmQueueEntry{}
-    raw_names := os.read_dir(qdir + "") or (err) { << out }
+    raw_names := os.read_dir(qdir + "") >>> (err) { << out }
     lines := strings.split(&raw_names, "\n")
     $fnames := []string{}
     for i in 0:lines.len {
@@ -81,7 +81,7 @@ fn load_valid_dm_queue(qdir string, now int) []DmQueueEntry {
         fn_s := fnames[i] + ""
         dm_id := fn_s[0:(fn_s.len - 5)]
         full := qdir + "/" + fn_s
-        raw := os.read(full + "") or (err) { -> }
+        raw := os.read(full + "") >>> (err) { -> }
         if raw.len == 0 {
             _ := dm_remove_quiet(full + "")
             ->
@@ -120,15 +120,15 @@ pub fn queue_offline_dm(st $&State, from_id string, to_id string, frame_body &st
     if !is_valid_agent_id(from_id + "") || !is_valid_agent_id(to_id + "") {
         << DmQueueResult{ok: false, dm_id: "", expires_at: 0, code: "ERR_BAD_REQUEST", message: "invalid agent_id", status: 400}
     }
-    os.mkdir_all(dm_queue_root(st)) or (err) {
+    os.mkdir_all(dm_queue_root(st)) >>> (err) {
         << DmQueueResult{ok: false, dm_id: "", expires_at: 0, code: "ERR_INTERNAL", message: "failed creating dm_queue root", status: 500}
     }
     qdir := dm_queue_dir(st, to_id + "")
-    os.mkdir_all(qdir + "") or (err) {
+    os.mkdir_all(qdir + "") >>> (err) {
         << DmQueueResult{ok: false, dm_id: "", expires_at: 0, code: "ERR_INTERNAL", message: "failed creating agent dm_queue dir", status: 500}
     }
 
-    ul := new_ulid() or (err) {
+    ul := new_ulid() >>> (err) {
         << DmQueueResult{ok: false, dm_id: "", expires_at: 0, code: "ERR_INTERNAL", message: "RNG failure", status: 500}
     }
     dm_id := "dm_" + ul
@@ -156,7 +156,7 @@ pub fn queue_offline_dm(st $&State, from_id string, to_id string, frame_body &st
     }
 
     out_path := dm_queue_item_path(st, to_id + "", dm_id + "")
-    write_atomic(out_path + "", &item_json) or (err) {
+    write_atomic(out_path + "", &item_json) >>> (err) {
         << DmQueueResult{ok: false, dm_id: "", expires_at: 0, code: "ERR_INTERNAL", message: "failed persisting offline dm", status: 500}
     }
     << DmQueueResult{ok: true, dm_id: dm_id, expires_at: expires_at, code: "", message: "", status: 202}
@@ -200,7 +200,7 @@ pub fn handle_dm_inbox_delete(hub $&HubState, req &HttpReq, dm_id string, now in
         << err_resp(400, "ERR_BAD_REQUEST", "invalid dm_id", 0, 0, 0)
     }
     p := dm_queue_item_path(&hub.st, au.agent_id + "", dm_id + "")
-    _ := os.remove(p + "") or (err) {
+    _ := os.remove(p + "") >>> (err) {
         << err_resp(404, "ERR_NOT_FOUND", "dm not found", 0, 0, 0)
     }
     << json_resp(200, "{\"ok\":true,\"deleted\":true,\"dm_id\":" + json.quote(&dm_id) + "}")
@@ -235,7 +235,7 @@ pub fn handle_dm_inbox_ack(hub $&HubState, req &HttpReq, now int) HttpResp {
         if !doc.is_string(el) {
             << err_resp(400, "ERR_BAD_REQUEST", "each id must be string", 0, 0, 0)
         }
-        did := doc.as_string(el) or (err) {
+        did := doc.as_string(el) >>> (err) {
             << err_resp(400, "ERR_BAD_REQUEST", "invalid id string", 0, 0, 0)
         }
         if !is_valid_dm_id_local(did + "") {

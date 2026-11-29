@@ -7,6 +7,8 @@
 #time
 #encoding/json
 
+pub const LOG_CTRL_FLUSH = "__FATEXT_LOG_FLUSH__"
+
 pub struct LogEntry {
     pub stream string
     pub line string
@@ -261,7 +263,7 @@ fn is_rotated_log_filename(fname string) int {
 fn cleanup_old_logs(log_dir string, today string, retain_days int) {
     if log_dir.len == 0 || retain_days <= 0 { << }
     cutoff := shift_utc_date(today + "", 0 - retain_days)
-    raw := os.read_dir(log_dir + "") or (err) { << }
+    raw := os.read_dir(log_dir + "") >>> (err) { << }
     lines := strings.split(&raw, "\n")
     for i in 0:lines.len {
         fn_s := strings.trim_space(&lines[i])
@@ -269,12 +271,10 @@ fn cleanup_old_logs(log_dir string, today string, retain_days int) {
         if pref <= 0 { -> }
         dt_part := fn_s[pref:(pref + 10)]
         if is_valid_date(dt_part + "") && strings.compare(&dt_part, &cutoff) < 0 {
-            _ := os.remove(log_dir + "/" + fn_s) or (err) { -> }
+            _ := os.remove(log_dir + "/" + fn_s) >>> (err) { -> }
         }
     }
 }
-
-pub const LOG_CTRL_FLUSH = "__FATEXT_LOG_FLUSH__"
 
 struct DailyLogFiles {
     acc os.File
@@ -283,12 +283,12 @@ struct DailyLogFiles {
 }
 
 fn open_daily_log_files(log_dir string, date string) DailyLogFiles {
-    $acc := os.open_append(log_dir + "/access-" + date + ".jsonl") or >>
-    $ev := os.open_append(log_dir + "/events-" + date + ".jsonl") or (err) {
+    $acc := os.open_append(log_dir + "/access-" + date + ".jsonl") >>>
+    $ev := os.open_append(log_dir + "/events-" + date + ".jsonl") >>> (err) {
         close_file_quiet($&acc)
         >> err
     }
-    $met := os.open_append(log_dir + "/metrics-" + date + ".jsonl") or (err) {
+    $met := os.open_append(log_dir + "/metrics-" + date + ".jsonl") >>> (err) {
         close_file_quiet($&acc)
         close_file_quiet($&ev)
         >> err
@@ -304,8 +304,8 @@ fn close_daily_log_files(logs $&DailyLogFiles) {
 
 fn reopen_and_write_log(old $&os.File, path string, line string) os.File {
     close_file_quiet(old)
-    $nf := os.open_append(path) or >>
-    nf.write(line + "\n") or (err) {
+    $nf := os.open_append(path) >>>
+    nf.write(line + "\n") >>> (err) {
         close_file_quiet($&nf)
         >> err
     }
@@ -315,8 +315,8 @@ fn reopen_and_write_log(old $&os.File, path string, line string) os.File {
 fn write_daily_log(logs $&DailyLogFiles, log_dir string, date string, stream string, line string) {
     p := log_dir + "/" + stream + "-" + date + ".jsonl"
     if stream == "access" {
-        logs.acc.write(line + "\n") or (err) {
-            logs.acc = reopen_and_write_log($&logs.acc, p, line) or (e2) {
+        logs.acc.write(line + "\n") >>> (err) {
+            logs.acc = reopen_and_write_log($&logs.acc, p, line) >>> (e2) {
                 append_jsonl_quiet(p, line)
                 <<
             }
@@ -325,8 +325,8 @@ fn write_daily_log(logs $&DailyLogFiles, log_dir string, date string, stream str
         <<
     }
     if stream == "events" {
-        logs.ev.write(line + "\n") or (err) {
-            logs.ev = reopen_and_write_log($&logs.ev, p, line) or (e2) {
+        logs.ev.write(line + "\n") >>> (err) {
+            logs.ev = reopen_and_write_log($&logs.ev, p, line) >>> (e2) {
                 append_jsonl_quiet(p, line)
                 <<
             }
@@ -335,8 +335,8 @@ fn write_daily_log(logs $&DailyLogFiles, log_dir string, date string, stream str
         <<
     }
     if stream == "metrics" {
-        logs.met.write(line + "\n") or (err) {
-            logs.met = reopen_and_write_log($&logs.met, p, line) or (e2) {
+        logs.met.write(line + "\n") >>> (err) {
+            logs.met = reopen_and_write_log($&logs.met, p, line) >>> (e2) {
                 append_jsonl_quiet(p, line)
                 <<
             }
@@ -401,7 +401,7 @@ pub fn logger_loop(log_dir string, retain_days int, stdout_mirror bool, log_ch c
     mkdir_all_quiet(log_dir + "")
     $last_date := utc_date_from_unix(time.now_time().unix())
     cleanup_old_logs(log_dir + "", last_date + "", retain_days)
-    $logs := open_daily_log_files(log_dir + "", last_date + "") or (err) {
+    $logs := open_daily_log_files(log_dir + "", last_date + "") >>> (err) {
         logger_loop_fallback(log_dir + "", retain_days, stdout_mirror, log_ch, access_ch, flush_done)
         <<
     }
@@ -444,7 +444,7 @@ pub fn logger_loop(log_dir string, retain_days int, stdout_mirror bool, log_ch c
                 }
             }
             close_daily_log_files($&logs)
-            logs = open_daily_log_files(log_dir + "", last_date + "") or (err) {
+            logs = open_daily_log_files(log_dir + "", last_date + "") >>> (err) {
                 flush_done <- 1
                 logger_loop_fallback(log_dir + "", retain_days, stdout_mirror, log_ch, access_ch, flush_done)
                 <<
@@ -465,7 +465,7 @@ pub fn logger_loop(log_dir string, retain_days int, stdout_mirror bool, log_ch c
             close_daily_log_files($&logs)
             last_date = today + ""
             cleanup_old_logs(log_dir + "", today + "", retain_days)
-            logs = open_daily_log_files(log_dir + "", last_date + "") or (err) {
+            logs = open_daily_log_files(log_dir + "", last_date + "") >>> (err) {
                 fpath := log_dir + "/" + stream + "-" + today + ".jsonl"
                 append_jsonl_quiet(fpath, line + "")
                 if stdout_mirror { println("[" + stream + "] " + line) }
