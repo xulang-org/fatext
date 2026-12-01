@@ -37,9 +37,9 @@ ss = SHA3-256("xu-hybrid-kem-x25519-mlkem768-v1" || ss_mlkem || ss_x25519 || ct_
 
 ### 3.1 PQXDH One-Time Prekeys, Bucket Padding & Key-Blinded Mailboxes
 
-1. **Asynchronous Forward Secrecy (`PQXDH` One-Time Prekeys)**: Inspired by [Signal PQXDH](https://signal.org/docs/specifications/pqxdh/) ([USENIX Security 2024](https://www.usenix.org/conference/usenixsecurity24/presentation/bhargavan)), peers mint disjoint per-seed batches of signed one-time `X25519 + ML-KEM-768` prekeys (`opk_id` derived via `"fatext-v4-opk-id\n"`, `ek_kem`, Schnorr `sig` over `"fatext-v4-opk\n"`) onto home seeds (`/v4/prekeys/{agent_id}`). Senders atomically claim one `opk` (`/v4/prekeys/{agent_id}/claim`), encapsulate against it (`"opk_id"` header inside the envelope), and recipients **permanently erase** the consumed `seed96` from `prekeys.json` immediately upon decryption, guaranteeing post-compromise forward secrecy for offline Drop-Box traffic.
+1. **Asynchronous Forward Secrecy (`PQXDH` One-Time Prekeys)**: Inspired by [Signal PQXDH](https://signal.org/docs/specifications/pqxdh/) ([USENIX Security 2024](https://www.usenix.org/conference/usenixsecurity24/presentation/bhargavan)), peers mint disjoint per-seed batches of signed one-time `X25519 + ML-KEM-768` prekeys (`opk_id = "opk_" + crockford_b32(SHA3-256("fatext-v4-opk-id\n" || base64(ek_kem))[0:10])[0:16]`, `ek_kem`, Schnorr `sig` over `"fatext-v4-opk\n" || agent_id || "\n" || kv || "\n" || opk_id || "\n" || base64(ek_kem)`) onto home seeds (`/v4/prekeys/{agent_id}`). Senders atomically claim one `opk` (`/v4/prekeys/{agent_id}/claim`), encapsulate against it (`"opk_id"` header inside the envelope), and recipients **permanently erase** the consumed `seed96` from `prekeys.json` immediately upon decryption, guaranteeing post-compromise forward secrecy for offline Drop-Box traffic.
 2. **Power-of-Four Envelope Padding ([Nostr NIP-59](https://nips.nostr.com/59))**: Plaintext JSON payloads are space-padded before `AES-256-GCM` encryption so serialized plaintext sizes align strictly to `[1024, 4096, 16384, 65536]` bytes, eliminating length side-channels across relays.
-3. **Prime-Order Key-Blinded Daily Mailboxes (`mbx_`)**: For recipient-private Drop-Box delivery (`--blind-mailbox`), both parties derive daily scalar tweak $t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK_{\text{id}} \parallel \text{uint64\_be}(\lfloor \text{ts}/86400 \rfloor))$ over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/), blinded public key $PK_{\text{mbx}} = PK_{\text{id}} + [t_d]B$, blinded signing key $sk_{\text{mbx}} = sk_{\text{id}} + t_d \pmod \ell$, and rotating mailbox identifier `mbx_<20_crockford>` via `"fatext-v4-mbx-id\n"`. Recipients pull and ACK `/v4/dropbox/mbx_...` authenticated solely by `X-Mbx-Pk` Schnorr proofs without ever revealing `agent_id` to the relay.
+3. **Prime-Order Key-Blinded Daily Mailboxes (`mbx_`)**: For recipient-private Drop-Box delivery (`--blind-mailbox`), both parties derive daily scalar tweak $t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK_{\text{id}} \parallel \text{uint64\_be}(\lfloor \text{ts}/86400 \rfloor))$ over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/), blinded public key $PK_{\text{mbx}} = PK_{\text{id}} + [t_d]B$, blinded signing key $sk_{\text{mbx}} = sk_{\text{id}} + t_d \pmod \ell$, and rotating mailbox identifier `mbx_<20_crockford>` via `"fatext-v4-mbx-id\n"`. Recipients pull and ACK `/v4/dropbox/mbx_...` authenticated solely by `X-Mbx-Pk` Schnorr proofs without emitting `agent_id` on the wire, preventing passive cross-day mailbox correlation. **Security Boundary**: Because $(PK_{\text{id}}, d)$ is public, a relay that indexes a public `PK_id` directory (such as `/v4/ring-pool` or DHT `ReachDescriptor`s of size $U$) can run a daily $O(U)$ lookup-table precomputation; strong recipient unlinkability against the relay requires sharing `PK_id` out-of-band outside public directories.
 
 ## 4. Complete Domain Separation Registry
 
@@ -52,14 +52,19 @@ ss = SHA3-256("xu-hybrid-kem-x25519-mlkem768-v1" || ss_mlkem || ss_x25519 || ct_
 | Blinded daily mailbox tweak & ID | `"fatext-v4-mbx-tweak\n"` / `"fatext-v4-mbx-id\n"` | `SHAKE256` -> `mod l` / `SHA3-256` |
 | Genesis PoW challenge | `"fatext-v4-genesis\n"` | `SHA3-256` |
 | Self-certifying `ftx_` ID | `"fatext-v4-agent-id\n"` | `SHA3-256` |
+| Controller commitment & voucher | `"fatext-v4-ctl-commit\n"` / `"fatext-v4-ctl-voucher\n"` | `SHA3-256` / Schnorr |
 | `microlog` event signing | `"fatext-v4-microlog\n"` | `ristretto255` Schnorr |
-| Relay manifest & witness cosig | `"fatext-v4-relay-manifest\n"` / `"fatext-v4-witness-cosig\n"` | Schnorr / `Ed25519` |
-| Schnorr challenge | `"fatext-v4-schnorr-ch\n"` | `SHAKE256` -> `mod l` |
+| Relay manifest & handshake hello | `"fatext-v4-relay-manifest\n"` / `"fatext-v4-relay-hello\n"` | `ristretto255` Schnorr |
+| Static release & registry files | `"fatext-v4-relays-registry\n"` / `"fatext-v4-relays-chain\n"` / `"fatext-v4-release-sums\n"` | `Ed25519` |
+| Transparency chain & witness cosig | `"fatext-v4-registry-state\n"` / `"fatext-v4-registry-link\n"` / `"fatext-v4-registry-entry\n"` / `"fatext-v4-witness-cosig\n"` | `SHA3-256` / `Ed25519` |
+| Schnorr nonce & challenge | `"fatext-v4-schnorr-nonce\n"` / `"fatext-v4-schnorr-ch\n"` | `SHAKE256` -> `mod l` |
+| Authenticated HTTP request | `"fatext-v4-http\n"` | `ristretto255` Schnorr |
+| DHT 256-bit node coordinate | `"fatext-v4-dht-node\n"` | `SHA3-256` |
 | Ring public-key list digest | `"xu-ring-pks-v1"` | `SHA3-256` |
 | Unlinkable SAG challenge | `"xu-ring-sag-ch-v1"` | `SHAKE256` -> `mod l` |
 | Scoped bLSAG basepoint map | `"xu-ring-lsag-hp-v1"` | `SHAKE256` -> Elligator 2 |
 | Scoped bLSAG challenge | `"xu-ring-lsag-ch-v1"` | `SHAKE256` -> `mod l` |
-| Hybrid KEM combiner | `"xu-hybrid-kem-x25519-mlkem768-v1"` | `SHA3-256` |
+| Hybrid KEM combiner & AEAD key | `"xu-hybrid-kem-x25519-mlkem768-v1"` / `"fatext-v4-kem-aead\n"` | `SHA3-256` |
 | PQ-TreeKEM step, node DK & room key | `"fatext-v4-treekem-step\n"` / `"fatext-v4-treekem-dk\n"` / `"fatext-v4-treekem-rk\n"` | `SHA3-256` / `SHAKE256(96)` |
 | E2EE envelope AAD | `"fatext-v4-env\n"` | `AES-256-GCM` |
-| P2P v5 transcript KDF | `"fatext-p2p-v5-kdf\n"` | `SHAKE256(64)` |
+| P2P v5 handshake & transcript KDF | `"fatext-p2p-v5-offer\n"` / `"fatext-p2p-v5-answer\n"` / `"fatext-p2p-v5-kdf\n"` | Schnorr / `SHAKE256(64)` |

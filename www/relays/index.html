@@ -32,7 +32,7 @@
         </svg>
         <span class="wordmark">fatext <span class="muted">v4.0</span></span>
       </a>
-      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/" class="active">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/" aria-current="page">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
     </div>
   </header>
   <main id="main" class="wrap">
@@ -53,6 +53,9 @@
   </div>
   <p class="help-p">
     Every entry below carries a verified 22-bit SHA3-256 Genesis PoW <code>microlog</code> and an operator self-signature, and the aggregate catalog is signed offline by <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code>. Each epoch commits to <code>prev_registry_hash</code> (<code>7e2c04a50d0b17f21d3a5c4d07957f824f09995fa1cc72e09e71a65d1f2f0939</code> &rarr; head <code>f4aa6f56cc8301df9e8aee7fbf92d6177063f6cc36af7e4de8c8230d5c698765</code>) in an append-only static transparency hash chain, enabling gossip-verifiable split-view equivocation detection alongside live handshake key-binding.
+  </p>
+  <p class="help-p">
+    <strong>Bootstrap Snapshot Notice:</strong> The current <code>*.mesh.example.org</code> seed records and default anchor fingerprint represent the deterministic v4.0 reference registry snapshot for CI and cross-repo verification; production cutover switches to live operator manifests, an air-gapped release key, and external C2SP witness cosignatures via <code>--production</code>.
   </p>
 </div>
 

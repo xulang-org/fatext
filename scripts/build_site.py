@@ -38,7 +38,7 @@ def _extract_origin(base_html: str) -> str:
 def _render_nav(active_prefix: str) -> str:
     items: list[str] = []
     for label, href in NAV_LINKS:
-        cls = ' class="active"' if active_prefix and href.startswith(active_prefix) else ""
+        cls = ' aria-current="page"' if active_prefix and href.startswith(active_prefix) else ""
         items.append(f'<a href="{href}"{cls}>{html.escape(label)}</a>')
     return "".join(items)
 

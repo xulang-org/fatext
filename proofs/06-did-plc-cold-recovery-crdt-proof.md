@@ -44,3 +44,9 @@ $$\text{Adv}^{\text{forge-rec}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\t
    - Case A ($PK'_{\text{rec}} \ne PK_{\text{rec}}$): $\mathcal{A}$ exhibits a distinct second preimage for $C_{\text{rec}}$ under `SHA3-256`, occurring with probability at most $(q_H + 1)/2^{256}$ in the Random Oracle Model.
    - Case B ($PK'_{\text{rec}} = PK_{\text{rec}}$): Reduction $\mathcal{B}$ embeds its Schnorr EUF-CMA challenge public key as $PK_{\text{rec}}$, computes $C_{\text{rec}}$ honestly, and hands $\mathcal{A}$ the entire online `master.seed` directly (since `recovery.seed` is cryptographically independent of `master.seed`). Any valid `sig_recovery` output by $\mathcal{A}$ is a direct existential forgery under $PK_{\text{rec}}$, reducing via the Forking Lemma to Discrete Logarithm in prime-order `ristretto255` ($\ell \approx 2^{252}$). $\square$
 
+## 4. Scope & Trade-off with Historical-Key Revocation
+
+Because Law 1 (`Tombstone-Wins`) intentionally allows **any** historical hot key $sk_{\text{id}}(1 \dots kv)$ to sign a terminal `revoke` event—preserving the offline pre-signed `fatext ctl kill` emergency circuit-breaker for spawned workers—cold recovery (`Law 2`) is strictly a **non-destructive hot-key rescue mechanism**:
+- **Protected**: Unauthorized hot-key `rotate` branches, compromised signing devices where the attacker omits `revoke`, and split-view `Equivocation-Freeze` locks caused by concurrent hot-key forks.
+- **Out of Scope**: Preventing a hot-key thief who already possesses `master.seed` (and therefore historical `sk_id(1)`) from issuing a destructive terminal `revoke` tombstone; in that adversarial case, Law 1 guarantees fast global kill of the compromised `ftx_` identifier and migration via `successor_id`.
+
