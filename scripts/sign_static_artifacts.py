@@ -14,23 +14,30 @@ from v4_crypto_ref import (
     ed25519_pubkey_from_seed,
     ed25519_sign,
     ed25519_verify,
+    is_dev_official_seed,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_seed(seed_file: Path | None = None) -> bytes:
+def load_seed(seed_file: Path | None = None, *, production: bool = False) -> bytes:
     env_hex = os.environ.get("FATEXT_OFFICIAL_KEY_SEED_HEX", "").strip()
     if env_hex:
         raw = bytes.fromhex(env_hex)
         if len(raw) != 32:
             raise ValueError("FATEXT_OFFICIAL_KEY_SEED_HEX must decode to 32 bytes")
+        if production and is_dev_official_seed(raw):
+            raise ValueError("ERR_PRODUCTION_DEV_KEY: refusing to use public repository dev seed in production mode")
         return raw
     if seed_file is not None:
         raw = bytes.fromhex(seed_file.read_text(encoding="utf-8").strip())
         if len(raw) != 32:
             raise ValueError(f"{seed_file} must contain 64 hex chars (32 bytes)")
+        if production and is_dev_official_seed(raw):
+            raise ValueError("ERR_PRODUCTION_DEV_KEY: refusing to use public repository dev seed in production mode")
         return raw
+    if production:
+        raise ValueError("ERR_PRODUCTION_DEV_KEY: refusing to use public repository dev seed in production mode")
     return DEFAULT_OFFICIAL_ED25519_SEED
 
 
@@ -73,9 +80,15 @@ def main() -> int:
     ap.add_argument("--www", type=Path, default=ROOT / "www")
     ap.add_argument("--seed-file", type=Path, default=None)
     ap.add_argument("--verify", action="store_true")
+    ap.add_argument("--production", action="store_true")
     args = ap.parse_args()
 
-    seed = load_seed(args.seed_file)
+    production = args.production or os.environ.get("FATEXT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+    try:
+        seed = load_seed(args.seed_file, production=production)
+    except ValueError as exc:
+        print(f"FAIL key load: {exc}", file=sys.stderr)
+        return 1
     pub32 = ed25519_pubkey_from_seed(seed)
     fp = ed25519_fingerprint(pub32)
 

@@ -6,12 +6,15 @@ import argparse
 import base64
 import hashlib
 import json
+import os
+import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
+from sign_static_artifacts import load_seed
 from v4_crypto_ref import (
-    DEFAULT_OFFICIAL_ED25519_SEED,
     DEFAULT_WITNESS_QUORUM,
     DEFAULT_WITNESS_SEEDS,
     IDENTITY,
@@ -26,6 +29,7 @@ from v4_crypto_ref import (
     leading_zero_bits,
     ristretto_decode,
     ristretto_equal,
+    uses_dev_witness_seeds,
     verify_schnorr,
 )
 
@@ -33,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VALID_TIERS = {"seed", "community"}
 VALID_CAPS = {"bootstrap", "dropbox", "ws_relay", "topic_gossip"}
 GENESIS_PREV_HASH = "0" * 64
+LOWER_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 def default_witness_pubkeys() -> dict[str, bytes]:
@@ -132,6 +137,26 @@ def verify_registry_entry_sig(pub32: bytes, registry_hash: str, entry_sig_b64: s
     return ed25519_verify(pub32, b"fatext-v4-registry-entry\n" + registry_hash.encode("ascii"), sig)
 
 
+def load_witness_pubkeys(registry_dir: Path) -> tuple[dict[str, bytes], int]:
+    w_path = registry_dir / "witnesses.json"
+    if not w_path.is_file():
+        return default_witness_pubkeys(), DEFAULT_WITNESS_QUORUM
+    w_doc = json.loads(w_path.read_text(encoding="utf-8"))
+    quorum = int(w_doc.get("quorum", DEFAULT_WITNESS_QUORUM))
+    pubs: dict[str, bytes] = {}
+    for entry in w_doc.get("witnesses", []):
+        wid = str(entry["witness_id"])
+        pub32 = base64.b64decode(entry["ed25519_pub"], validate=True)
+        if len(pub32) != 32:
+            raise ValueError(f"witness {wid} ed25519_pub must be 32 bytes")
+        if ed25519_fingerprint(pub32) != entry["key_fp"]:
+            raise ValueError(f"witness {wid} key_fp mismatch")
+        pubs[wid] = pub32
+    if len(pubs) < quorum:
+        raise ValueError(f"witnesses.json defines {len(pubs)} witnesses < quorum {quorum}")
+    return pubs, quorum
+
+
 def build_transparency_chain(
     registry_dir: Path,
     relays: list[dict[str, Any]],
@@ -140,6 +165,7 @@ def build_transparency_chain(
     head_generated_at: int,
     seed32: bytes,
     witness_seeds: dict[str, bytes] | None = None,
+    precollected_cosigs: dict[str, list[dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     hist_path = registry_dir / "chain_history.json"
     hist_doc = json.loads(hist_path.read_text(encoding="utf-8"))
@@ -159,7 +185,12 @@ def build_transparency_chain(
         op_s = str(item["op_summary"])
         reg_h = compute_registry_link_hash(ep, prev_h, st_h, op_s, gen_at)
         esig = sign_registry_entry_hash(seed32, reg_h)
-        w_cosigs = build_witness_cosigs(ep, reg_h, witness_seeds)
+        if precollected_cosigs is not None and str(ep) in precollected_cosigs:
+            w_cosigs = precollected_cosigs[str(ep)]
+        elif "witness_cosigs" in item:
+            w_cosigs = item["witness_cosigs"]
+        else:
+            w_cosigs = build_witness_cosigs(ep, reg_h, witness_seeds)
         entries.append({
             "entry_sig": esig,
             "epoch": ep,
@@ -175,7 +206,10 @@ def build_transparency_chain(
     head_state_h = compute_registry_state_hash(relays, revoked)
     head_reg_h = compute_registry_link_hash(head_epoch, prev_h, head_state_h, head_op, head_generated_at)
     head_esig = sign_registry_entry_hash(seed32, head_reg_h)
-    head_w_cosigs = build_witness_cosigs(head_epoch, head_reg_h, witness_seeds)
+    if precollected_cosigs is not None and str(head_epoch) in precollected_cosigs:
+        head_w_cosigs = precollected_cosigs[str(head_epoch)]
+    else:
+        head_w_cosigs = build_witness_cosigs(head_epoch, head_reg_h, witness_seeds)
     entries.append({
         "entry_sig": head_esig,
         "epoch": head_epoch,
@@ -233,15 +267,34 @@ def verify_transparency_chain_entries(
     return entries[-1]
 
 
-def verify_microlog_chain(agent_id: str, microlog: list[dict[str, Any]], min_pow_bits: int = 22) -> tuple[bytes, bytes]:
+_SIG_FIELDS_BY_TYPE: dict[str, tuple[str, ...]] = {
+    "genesis": ("sig",),
+    "rotate": ("sig", "sig_prev"),
+    "human_commit": ("sig",),
+    "recovery_commit": ("sig",),
+    "recover": ("sig", "sig_recovery", "sig_prev"),
+    "revoke": ("sig",),
+}
+
+
+def verify_microlog_state(agent_id: str, microlog: list[dict[str, Any]], min_pow_bits: int = 22) -> dict[str, Any]:
     if not isinstance(microlog, list) or not microlog:
         raise ValueError("microlog must be a non-empty list")
     active_pk = b""
     active_ek = b""
     prev_hash = ""
     expected_kv = 1
+    recovery_commit = ""
+    recovery_count = 0
+    human_commit = ""
+    revoked = False
+    revoke_reason = ""
+    hist_pks: list[bytes] = []
+    canonical_digests: list[str] = []
 
     for idx, ev in enumerate(microlog):
+        if revoked:
+            raise ValueError("ERR_MICROLOG_REVOKED: cannot append events after revoke")
         if not isinstance(ev, dict):
             raise ValueError(f"microlog[{idx}] must be an object")
         if ev.get("seq") != idx:
@@ -249,9 +302,12 @@ def verify_microlog_chain(agent_id: str, microlog: list[dict[str, Any]], min_pow
         if ev.get("agent_id") != agent_id:
             raise ValueError(f"microlog[{idx}] agent_id mismatch")
         ev_type = ev.get("type")
+        if ev_type not in _SIG_FIELDS_BY_TYPE:
+            raise ValueError(f"unsupported microlog event type: {ev_type}")
         sig_b64 = ev.get("sig", "")
         sig_raw = base64.b64decode(sig_b64, validate=True)
-        unsigned = {k: v for k, v in ev.items() if k not in ("sig", "sig_prev")}
+        strip_keys = _SIG_FIELDS_BY_TYPE[ev_type]
+        unsigned = {k: v for k, v in ev.items() if k not in strip_keys}
         msg = b"fatext-v4-microlog\n" + jcs_bytes(unsigned)
 
         if idx == 0:
@@ -281,6 +337,7 @@ def verify_microlog_chain(agent_id: str, microlog: list[dict[str, Any]], min_pow
                 raise ValueError("invalid genesis Schnorr signature")
             active_pk = pk_raw
             active_ek = ek_raw
+            hist_pks.append(pk_raw)
         elif ev_type == "rotate":
             expected_kv += 1
             if ev.get("prev_hash") != prev_hash or ev.get("kv") != expected_kv:
@@ -299,14 +356,150 @@ def verify_microlog_chain(agent_id: str, microlog: list[dict[str, Any]], min_pow
                 raise ValueError("invalid rotate sig by new key")
             active_pk = new_pk
             active_ek = new_ek
+            hist_pks.append(new_pk)
+        elif ev_type == "human_commit":
+            if ev.get("prev_hash") != prev_hash:
+                raise ValueError("human_commit prev_hash mismatch")
+            comm = str(ev.get("commitment", ""))
+            if not LOWER_HEX64_RE.match(comm):
+                raise ValueError("human_commit commitment must be 64-char lowercase hex")
+            if not verify_schnorr(active_pk, msg, sig_raw):
+                raise ValueError("invalid human_commit signature")
+            human_commit = comm
+        elif ev_type == "recovery_commit":
+            if ev.get("prev_hash") != prev_hash:
+                raise ValueError("recovery_commit prev_hash mismatch")
+            if recovery_commit:
+                raise ValueError("ERR_MICROLOG_RECOVERY_LOCKED: hot key cannot overwrite existing recovery_commit")
+            comm = str(ev.get("commitment", ""))
+            if not LOWER_HEX64_RE.match(comm):
+                raise ValueError("recovery_commit commitment must be 64-char lowercase hex")
+            if not verify_schnorr(active_pk, msg, sig_raw):
+                raise ValueError("invalid recovery_commit signature")
+            recovery_commit = comm
+        elif ev_type == "recover":
+            if ev.get("prev_hash") != prev_hash:
+                raise ValueError("recover prev_hash mismatch")
+            if not recovery_commit:
+                raise ValueError("ERR_MICROLOG_NO_RECOVERY: no cold recovery_commit anchored")
+            pk_rec_b64 = str(ev.get("pk_recovery", ""))
+            pk_rec_raw = base64.b64decode(pk_rec_b64, validate=True)
+            pt_rec = ristretto_decode(pk_rec_raw)
+            if ristretto_equal(pt_rec, IDENTITY):
+                raise ValueError("recover pk_recovery cannot be identity")
+            exp_comm = hashlib.sha3_256(
+                f"fatext-v4-recovery-commit\n{agent_id}\n{pk_rec_b64}".encode("utf-8")
+            ).hexdigest()
+            if exp_comm != recovery_commit:
+                raise ValueError("ERR_MICROLOG_RECOVERY_KEY: pk_recovery preimage mismatch")
+            new_kv = int(ev.get("kv", 0))
+            if new_kv <= expected_kv:
+                raise ValueError("ERR_MICROLOG_KV: recover kv must strictly advance")
+            next_rc = str(ev.get("next_recovery_commit", ""))
+            if not LOWER_HEX64_RE.match(next_rc):
+                raise ValueError("next_recovery_commit must be 64-char lowercase hex")
+            new_pk = base64.b64decode(ev["pk_id"], validate=True)
+            new_ek = base64.b64decode(ev["ek_kem"], validate=True)
+            pt = ristretto_decode(new_pk)
+            if ristretto_equal(pt, IDENTITY):
+                raise ValueError("recovered pk_id cannot be identity")
+            if len(new_ek) != 1216 or not check_mlkem768_ek(new_ek[:1184]):
+                raise ValueError("invalid recovered ek_kem")
+            sig_rec_b64 = ev.get("sig_recovery") or ev.get("sig_prev") or ""
+            sig_rec_raw = base64.b64decode(sig_rec_b64, validate=True)
+            if not verify_schnorr(pk_rec_raw, msg, sig_rec_raw):
+                raise ValueError("invalid cold recovery signature")
+            if not verify_schnorr(new_pk, msg, sig_raw):
+                raise ValueError("invalid new hot key signature on recover")
+            expected_kv = new_kv
+            active_pk = new_pk
+            active_ek = new_ek
+            recovery_commit = next_rc
+            recovery_count += 1
+            hist_pks.append(new_pk)
         elif ev_type == "revoke":
-            raise ValueError("revoked identity cannot be an active public relay")
-        else:
-            raise ValueError(f"unsupported relay microlog event type: {ev_type}")
+            if ev.get("prev_hash") != prev_hash:
+                raise ValueError("revoke prev_hash mismatch")
+            if not any(verify_schnorr(hpk, msg, sig_raw) for hpk in hist_pks):
+                raise ValueError("invalid revoke signature against historical keys")
+            revoked = True
+            revoke_reason = str(ev.get("reason", ""))
 
         prev_hash = hashlib.sha3_256(jcs_bytes(ev)).hexdigest()
+        canonical_digests.append(prev_hash)
 
-    return active_pk, active_ek
+    return {
+        "ok": True,
+        "agent_id": agent_id,
+        "kv": expected_kv,
+        "active_pk": active_pk,
+        "active_ek": active_ek,
+        "recovery_commit": recovery_commit,
+        "recovery_count": recovery_count,
+        "human_commit": human_commit,
+        "revoked": revoked,
+        "revoke_reason": revoke_reason,
+        "head_hash": prev_hash,
+        "seq": len(microlog) - 1,
+        "digests": canonical_digests,
+        "frozen": False,
+    }
+
+
+def merge_microlog_states(state_a: dict[str, Any], state_b: dict[str, Any]) -> dict[str, Any]:
+    """Four-law Byzantine CRDT join-semilattice merge over verified states."""
+    if state_a["agent_id"] != state_b["agent_id"]:
+        raise ValueError("cannot merge micrologs for different agent_id")
+    # Law 1: Tombstone-Wins
+    if state_a["revoked"]:
+        return dict(state_a)
+    if state_b["revoked"]:
+        return dict(state_b)
+    # Law 2: Cold-Recovery-Override
+    if state_b["recovery_count"] > state_a["recovery_count"]:
+        return dict(state_b)
+    if state_a["recovery_count"] > state_b["recovery_count"]:
+        return dict(state_a)
+    # Law 3: Equivocation-Freeze
+    if state_a.get("frozen") or state_b.get("frozen"):
+        frozen = dict(state_a if state_a.get("frozen") else state_b)
+        frozen["ok"] = False
+        frozen["frozen"] = True
+        frozen["err_code"] = "ERR_EQUIVOCATION_FROZEN"
+        return frozen
+    da, db = state_a["digests"], state_b["digests"]
+    common = min(len(da), len(db))
+    for i in range(common):
+        if da[i] != db[i]:
+            return {
+                "ok": False,
+                "agent_id": state_a["agent_id"],
+                "recovery_count": state_a["recovery_count"],
+                "revoked": False,
+                "frozen": True,
+                "err_code": "ERR_EQUIVOCATION_FROZEN",
+                "conflict_seq": i,
+            }
+    # Law 4: Monotonic Valid Extension
+    return dict(state_a if len(da) >= len(db) else state_b)
+
+
+def merge_microlog_chains(
+    agent_id: str,
+    chain_a: list[dict[str, Any]],
+    chain_b: list[dict[str, Any]],
+    min_pow_bits: int = 22,
+) -> dict[str, Any]:
+    st_a = verify_microlog_state(agent_id, chain_a, min_pow_bits=min_pow_bits)
+    st_b = verify_microlog_state(agent_id, chain_b, min_pow_bits=min_pow_bits)
+    return merge_microlog_states(st_a, st_b)
+
+
+def verify_microlog_chain(agent_id: str, microlog: list[dict[str, Any]], min_pow_bits: int = 22) -> tuple[bytes, bytes]:
+    st = verify_microlog_state(agent_id, microlog, min_pow_bits=min_pow_bits)
+    if st["revoked"]:
+        raise ValueError("revoked identity cannot be an active public relay")
+    return st["active_pk"], st["active_ek"]
 
 
 def verify_manifest_dict(data: dict[str, Any], revoked_ids: set[str], now_ts: int, min_pow_bits: int = 22) -> dict[str, Any]:
@@ -369,14 +562,37 @@ def load_and_verify_registry(registry_dir: Path, now_ts: int = 1796003600, min_p
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--registry-dir", type=Path, default=ROOT / "registry")
-    ap.add_argument("--now", type=int, default=1796003600)
+    ap.add_argument("--now", type=int, default=1796003600, help="Unix timestamp for manifest expiry check (<=0 uses current wall clock)")
     ap.add_argument("--min-pow-bits", type=int, default=22)
+    ap.add_argument("--seed-file", type=Path, default=None)
+    ap.add_argument("--witness-cosigs-file", type=Path, default=None)
+    ap.add_argument("--production", action="store_true")
     args = ap.parse_args()
+
+    now_ts = args.now if args.now > 0 else int(time.time())
+    production = args.production or os.environ.get("FATEXT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
     try:
-        relays, revoked = load_and_verify_registry(args.registry_dir, now_ts=args.now, min_pow_bits=args.min_pow_bits)
-        pub32 = ed25519_pubkey_from_seed(DEFAULT_OFFICIAL_ED25519_SEED)
-        chain = build_transparency_chain(args.registry_dir, relays, revoked, 12, args.now, DEFAULT_OFFICIAL_ED25519_SEED)
-        head = verify_transparency_chain_entries(chain, pub32)
+        seed32 = load_seed(args.seed_file, production=production)
+        witness_pubs, quorum = load_witness_pubkeys(args.registry_dir)
+        precollected: dict[str, list[dict[str, Any]]] | None = None
+        if args.witness_cosigs_file is not None:
+            precollected = json.loads(args.witness_cosigs_file.read_text(encoding="utf-8")).get("entries", {})
+        if production and precollected is None and uses_dev_witness_seeds(DEFAULT_WITNESS_SEEDS):
+            raise ValueError("ERR_PRODUCTION_DEV_WITNESS: production mode requires --witness-cosigs-file instead of dev witness seeds")
+
+        relays, revoked = load_and_verify_registry(args.registry_dir, now_ts=now_ts, min_pow_bits=args.min_pow_bits)
+        pub32 = ed25519_pubkey_from_seed(seed32)
+        chain = build_transparency_chain(
+            args.registry_dir,
+            relays,
+            revoked,
+            12,
+            1796003600,
+            seed32,
+            witness_seeds=None if production else DEFAULT_WITNESS_SEEDS,
+            precollected_cosigs=precollected,
+        )
+        head = verify_transparency_chain_entries(chain, pub32, witness_pubs=witness_pubs, quorum=quorum)
     except Exception as exc:
         print(f"FAIL relay registry: {exc}", file=sys.stderr)
         return 1

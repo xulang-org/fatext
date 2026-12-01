@@ -1,8 +1,9 @@
 # fatext 静态论证、发布与公开中继注册站重构规划（Clean-Slate v4.0）
 
-> **目标仓库**: `/Users/dmy/work/xulang-org/fatext`
-> **配套节点实现规划**: `/Users/dmy/work/xulang-org/fatext-cli/docs/2026-11-30-decentralized-node-and-ring-crypto-plan.md`
-> **配套标准库规划**: `/Users/dmy/work/xulang-org/xu/docs/superpowers/plans/2026-11-30-stdlib-ring-crypto-plan.md`
+> **目标仓库**: `fatext` (当前仓库)
+> **配套节点实现规划**: `../fatext-cli/docs/2026-11-30-decentralized-node-and-ring-crypto-plan.md`
+> **配套标准库规划**: `../xu/docs/superpowers/plans/2026-11-30-stdlib-ring-crypto-plan.md`
+> **实施状态说明**: 已按规划完成落地并扩展至 8 篇形式化论证（含 `06` `did:plc` 冷恢复 CRDT、`07` `PQXDH` 与盲化邮箱、`08` `PQ-TreeKEM` 与 BFT-CRDT）、7 组跨语言向量及 `C2SP` 2-of-3 见证透明链；机器可读入口已统一收敛至 `/llms.txt`、`/llms-full.txt` 与 `/protocol.md`（不再单独生成 `/SKILL.md`）。
 > **核心架构裁定**:
 > 1. **零历史兼容包袱**：彻底废弃旧版中心化在线业务接口、RSA 业务密钥体系及服务端动态数据存储。
 > 2. **纯静态三大职能**：`fatext.com` 不运行任何动态后端或消息转发进程，纯粹作为**协议规范与形式化安全论证站**、**官方签名二进制发布站**、以及**官方注册公开中继静态目录站（Signed Public Relay Registry）**。

@@ -385,9 +385,25 @@ main form + p { margin-top: 14px; font-size: 13px; color: var(--muted); }
 .sig-fail { color: var(--danger); font-weight: 700; }
 .sig-muted { color: var(--muted); }
 
-/* ---------- policy lists ---------- */
+/* ---------- policy lists & static math ---------- */
 .policy-list { margin-top: 10px; display: grid; gap: 6px; padding-left: 18px; list-style: disc; color: var(--muted); font-size: 13px; }
+.policy-list.ordered { list-style: decimal; }
 .policy-list strong { color: var(--text); }
+.doc-article .kv th { width: auto; }
+.math { font-family: Georgia, 'Times New Roman', serif; color: var(--text); }
+.math-block {
+  margin: 14px 0; padding: 12px 16px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; overflow-x: auto;
+  text-align: center; font-family: Georgia, 'Times New Roman', serif; font-size: 14px; color: var(--text);
+}
+.mfrac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 3px; font-size: 0.9em; line-height: 1.15; }
+.mnum { border-bottom: 1px solid currentColor; padding: 0 3px 1px; }
+.mden { padding: 1px 3px 0; }
+.mstack { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; line-height: 1; margin: 0 2px; }
+.mtop { font-size: 0.72em; line-height: 1; }
+.mbot { line-height: 1; }
+.mrm { font-family: var(--mono); font-size: 0.88em; }
+.mcal { font-style: italic; }
 
 @media (max-width: 560px) {
   .features { grid-template-columns: 1fr; }
