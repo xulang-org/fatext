@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>05 — fatext-p2p-v5 Hybrid Post-Quantum Wire &amp; Relay Transport — fatext v4.0 Spec</title>
-  <meta name="description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual authentication)">
+  <meta name="description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual…">
   <link rel="canonical" href="https://fatext.com/specs/05-p2p-wire-v5/">
   <meta property="og:site_name" content="fatext.com">
   <meta property="og:type" content="website">
   <meta property="og:title" content="05 — fatext-p2p-v5 Hybrid Post-Quantum Wire &amp; Relay Transport — fatext v4.0 Spec">
-  <meta property="og:description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual authentication)">
+  <meta property="og:description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual…">
   <meta property="og:url" content="https://fatext.com/specs/05-p2p-wire-v5/">
   <meta property="og:image" content="https://fatext.com/static/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="05 — fatext-p2p-v5 Hybrid Post-Quantum Wire &amp; Relay Transport — fatext v4.0 Spec">
-  <meta name="twitter:description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual authentication)">
+  <meta name="twitter:description" content="fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual…">
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
   <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -44,9 +44,9 @@
 <p class="help-p">Signaling envelopes are encrypted under the recipient&#x27;s <code>ReachDescriptor</code> <code>ek_kem</code> and delivered via direct UDP, LAN discovery, or the recipient&#x27;s home Drop-Box relay:</p>
 <ol class="policy-list ordered"><li><strong>Initiator (<code>p2p_offer</code>)</strong>:</li></ol>
 <ul class="policy-list"><li>Generates fresh ephemeral hybrid KEM keypair <code>dk_eph = kem.generate_key()</code>, exporting <code>ek_eph</code> (<code>1216 B</code>: <code>1184 B</code> ML-KEM-768 + <code>32 B</code> X25519).</li><li>Signs transcript <code>T_offer = &quot;fatext-p2p-v5-offer\n&quot; || sid || &quot;\n&quot; || initiator_id || &quot;\n&quot; || responder_id || &quot;\n&quot; || base64(ek_eph) || &quot;\n&quot; || candidates_jcs || &quot;\n&quot; || ts</code> with initiator <code>sk_id</code> (<code>ristretto255</code> Schnorr) and attaches initiator <code>microlog</code>.</li></ul>
-<ol class="policy-list ordered"><li><strong>Responder (<code>p2p_answer</code>)</strong>:</li></ol>
+<ol class="policy-list ordered" start="2"><li><strong>Responder (<code>p2p_answer</code>)</strong>:</li></ol>
 <ul class="policy-list"><li>Verifies initiator <code>microlog</code> (<code>&gt;= 22-bit</code> PoW, non-revoked) and <code>T_offer</code> Schnorr signature.</li><li>Encapsulates against <code>ek_eph</code>: <code>(ss_eph, kem_ct_eph) = ek_eph.encapsulate()</code> (<code>kem_ct_eph</code> is <code>1120 B</code>: <code>1088 B</code> ML-KEM-768 ct + <code>32 B</code> ephemeral X25519 pubkey).</li><li>Signs <code>T_answer = &quot;fatext-p2p-v5-answer\n&quot; || sid || &quot;\n&quot; || sha3_256_hex(T_offer) || &quot;\n&quot; || base64(kem_ct_eph) || &quot;\n&quot; || candidates_jcs || &quot;\n&quot; || ts</code> with responder <code>sk_id</code> and attaches responder <code>microlog</code>.</li></ul>
-<ol class="policy-list ordered"><li><strong>Directional Traffic Key Schedule</strong>:</li></ol>
+<ol class="policy-list ordered" start="3"><li><strong>Directional Traffic Key Schedule</strong>:</li></ol>
 <pre class="term">   th      = SHA3-256(T_offer || &quot;\n&quot; || T_answer)
    okm64   = SHAKE256(&quot;fatext-p2p-v5-kdf\n&quot; || ss_eph || th, 64)
    key_i2r = okm64[0:32]    // Initiator -&gt; Responder AES-256-GCM key

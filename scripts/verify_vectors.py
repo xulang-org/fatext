@@ -67,15 +67,22 @@ def verify_all_vectors(vectors_dir: Path) -> None:
 
     sag = r_data["sag"]
     ring_pks = [bytes.fromhex(h) for h in sag["ring_pks_hex"]]
-    assert verify_sag(ring_pks, bytes.fromhex(sag["msg_hex"]), bytes.fromhex(sag["sig_hex"]))
+    sag_msg = bytes.fromhex(sag["msg_hex"])
+    sag_sig = bytes.fromhex(sag["sig_hex"])
+    assert verify_sag(ring_pks, sag_msg, sag_sig)
+    assert not verify_sag(ring_pks, sag_msg + b"x", sag_sig)
+    assert not verify_sag([ring_pks[0], ring_pks[0]], sag_msg, sag_sig[: 32 * 3])
 
     lsag = r_data["scoped_blsag"]
     l_ring = [bytes.fromhex(h) for h in lsag["ring_pks_hex"]]
+    l_msg = bytes.fromhex(lsag["msg_hex"])
     l_sig = bytes.fromhex(lsag["sig_hex"])
     assert l_sig[:32].hex() == lsag["key_image_hex"]
-    assert verify_lsag(l_ring, lsag["scope"].encode("utf-8"), bytes.fromhex(lsag["msg_hex"]), l_sig)
+    assert verify_lsag(l_ring, lsag["scope"].encode("utf-8"), l_msg, l_sig)
+    assert not verify_lsag(l_ring, lsag["scope"].encode("utf-8"), l_msg + b"x", l_sig)
+    assert not verify_lsag([l_ring[0], l_ring[0]], lsag["scope"].encode("utf-8"), l_msg, l_sig[: 32 * 4])
     # Cross-scope check must fail
-    assert not verify_lsag(l_ring, (lsag["scope"] + ":other").encode("utf-8"), bytes.fromhex(lsag["msg_hex"]), l_sig)
+    assert not verify_lsag(l_ring, (lsag["scope"] + ":other").encode("utf-8"), l_msg, l_sig)
 
     # 3. Hybrid X25519 + ML-KEM-768 vectors
     k_data = json.loads((vectors_dir / "hybrid_kem_vectors.json").read_text(encoding="utf-8"))
@@ -120,10 +127,12 @@ def verify_all_vectors(vectors_dir: Path) -> None:
     from verify_relay_registry import (
         compute_registry_link_hash,
         compute_registry_state_hash,
+        verify_manifest_dict,
         verify_registry_entry_sig,
         verify_witness_cosigs,
     )
     parsed_reg = json.loads(reg_data["canonical_relays_json"])
+    verify_manifest_dict(parsed_reg["relays"][0], set(), now_ts=parsed_reg["generated_at"], min_pow_bits=22)
     assert compute_registry_state_hash(parsed_reg["relays"], parsed_reg["revoked_relays"]) == reg_data["state_hash"]
     assert compute_registry_link_hash(
         parsed_reg["registry_epoch"],
