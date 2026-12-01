@@ -27,5 +27,14 @@ The mailbox path `/v4/dropbox/mbx_<20_crockford>` is derived from $\text{SHA3-25
 
 $$\text{Adv}^{\text{forge-mbx}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\text{Schnorr-ristretto255}}(\mathcal{B}) + \frac{q_H}{2^{100}}.$$
 
-**Proof of Additive Key Homomorphism Reduction**: Given Schnorr challenge key $PK^* = [x^*]B$, simulator $\mathcal{B}$ programs or evaluates $t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK^* \parallel \text{uint64\_be}(d))$ and sets $PK_{\text{mbx}, d} = PK^* + [t_d]B$. Any adversary producing two rewound Schnorr transcripts $(R, c_1, s_1)$ and $(R, c_2, s_2)$ under $PK_{\text{mbx}, d}$ yields $x_{\text{mbx}} = (s_1 - s_2)(c_1 - c_2)^{-1} \pmod \ell$, from which $\mathcal{B}$ immediately extracts $x^* = x_{\text{mbx}} - t_d \pmod \ell$, solving Discrete Logarithm on `ristretto255` (the $2^{-100}$ term bounds 100-bit Crockford `mbx_` collision). $\square$
+**Proof of Additive Key Homomorphism Reduction**: Given Schnorr challenge key $PK^* = [x^*]B$, simulator $\mathcal{B}$ programs or evaluates $t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK^* \parallel \text{uint64\_be}(d))$ and sets $PK_{\text{mbx}, d} = PK^* + [t_d]B$. Any adversary producing two rewound Schnorr transcripts $(R, c_1, s_1)$ and $(R, c_2, s_2)$ under $PK_{\text{mbx}, d}$ yields $x_{\text{mbx}} = (s_1 - s_2)(c_1 - c_2)^{-1} \pmod \ell$, from which $\mathcal{B}$ immediately extracts $x^* = x_{\text{mbx}} - t_d \pmod \ell$, solving Discrete Logarithm on `ristretto255` (the $2^{-100}$ term bounds 100-bit Crockford `mbx_` collision).
+
+## 3. Theorem 7.3 (`v4.1` Pairwise `contact_secret` Mailbox Unlinkability & Authenticated OPK Quota)
+
+**Construction**: During `pair join` / `pair accept`, peers exchange a 32-byte E2EE `contact_secret` ($cs \leftarrow \{0,1\}^{256}$). Subsequent `--blind-mailbox` deliveries derive:
+$$t_d = H_s(\text{"fatext-v4-mbx-contact-tweak\n"} \parallel cs \parallel PK_{\text{id}} \parallel \text{uint64\_be}(d)), \quad PK_{\text{mbx}, d} = PK_{\text{id}} + [t_d]B.$$
+Additionally, `POST /v4/prekeys/{target_id}/claim` rejects unauthenticated requests (`HTTP 401`) and requires either signed HTTP headers (`fatext-v4-http\n` + `X-Microlog-B64`) or a `Scoped bLSAG` blind quota proof bounded by `--opk-claim-limit`.
+
+**Statement & Proof Sketch**: Even if a curious Homeserver holds a complete index of $U$ public `PK_id` identities (from directory profiles or DHT caches), without knowing $cs$ its probability of matching a `contact_secret` mailbox address $PK_{\text{mbx}, d}$ to $PK_{\text{id}}$ with $q_H$ random-oracle queries is bounded by $q_H / 2^{256}$ (closing the Theorem 7.2 $O(U)$ directory precomputation caveat for paired contacts). Simultaneously, authenticating and rate-limiting `/claim` ensures an unauthenticated attacker cannot exhaust a victim's finite one-time `opk` supply to force static-`ek_kem` fallback.
+
 

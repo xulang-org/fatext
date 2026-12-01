@@ -18,6 +18,7 @@ from v4_crypto_ref import DEFAULT_OFFICIAL_ED25519_SEED, ed25519_pubkey_from_see
 from verify_relay_registry import (
     build_transparency_chain,
     load_and_verify_registry,
+    merge_microlog_states,
     verify_manifest_dict,
     verify_microlog_chain,
     verify_microlog_state,
@@ -252,6 +253,30 @@ def check_production_key_and_microlog_guards() -> None:
         raise AssertionError("verify_microlog_chain accepted revoked microlog")
     except ValueError:
         pass
+
+    # Conflicting double-revoke CRDT merge must be commutative, associative & idempotent
+    base_Rev = verify_microlog_state(aid, tb_chain, min_pow_bits=12)
+    rev_a = copy.deepcopy(base_Rev)
+    rev_a["head_hash"] = "1" * 64
+    rev_a["revoke_reason"] = "emergency-controller"
+    rev_a["successor_id"] = "ftx_11111111111111111111"
+    rev_b = copy.deepcopy(base_Rev)
+    rev_b["head_hash"] = "9" * 64
+    rev_b["revoke_reason"] = "compromised"
+    rev_b["successor_id"] = "ftx_99999999999999999999"
+    rev_c = copy.deepcopy(base_Rev)
+    rev_c["head_hash"] = "5" * 64
+    rev_c["revoke_reason"] = "alt-reason"
+    rev_c["successor_id"] = None
+
+    ab = merge_microlog_states(rev_a, rev_b)
+    ba = merge_microlog_states(rev_b, rev_a)
+    assert ab == ba, "double-revoke merge is not commutative"
+    assert ab["head_hash"] == rev_a["head_hash"]
+    assert ab["revoke_equivocated"] is True and ab["revoke_reason"] == "equivocated-revoke" and ab["successor_id"] is None
+    assert merge_microlog_states(ab, rev_c) == merge_microlog_states(rev_a, merge_microlog_states(rev_b, rev_c))
+    assert merge_microlog_states(ab, ab) == ab
+    assert merge_microlog_states(rev_a, rev_a) == rev_a
 
 
 def check_negative_registry_guards() -> None:

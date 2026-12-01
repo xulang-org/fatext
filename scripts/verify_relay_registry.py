@@ -463,7 +463,22 @@ def merge_microlog_states(state_a: dict[str, Any], state_b: dict[str, Any]) -> d
     """Four-law Byzantine CRDT join-semilattice merge over verified states."""
     if state_a["agent_id"] != state_b["agent_id"]:
         raise ValueError("cannot merge micrologs for different agent_id")
-    # Law 1: Tombstone-Wins
+    # Law 1: Tombstone-Wins (commutative deterministic tie-break on double-revoke)
+    if state_a["revoked"] and state_b["revoked"]:
+        ha = state_a.get("head_hash", "")
+        hb = state_b.get("head_hash", "")
+        if ha == hb:
+            chosen = dict(state_a if state_a.get("revoke_equivocated") else state_b)
+            if state_a.get("revoke_equivocated") or state_b.get("revoke_equivocated"):
+                chosen["revoke_equivocated"] = True
+                chosen["revoke_reason"] = "equivocated-revoke"
+                chosen["successor_id"] = None
+            return chosen
+        chosen = dict(state_a if ha < hb else state_b)
+        chosen["revoke_equivocated"] = True
+        chosen["revoke_reason"] = "equivocated-revoke"
+        chosen["successor_id"] = None
+        return chosen
     if state_a["revoked"]:
         return dict(state_a)
     if state_b["revoked"]:
