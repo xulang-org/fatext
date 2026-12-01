@@ -4,7 +4,7 @@
 
 ## 1. Sybil Minting Work Lower Bound
 
- modeling `SHA3-256` (Keccak-$f[1600]$, 24 rounds) as a random oracle $H: \{0,1\}^* \to \{0,1\}^{256}$:
+Modeling `SHA3-256` (Keccak-$f[1600]$, 24 rounds) as a random oracle $H: \{0,1\}^* \to \{0,1\}^{256}$:
 
 - Each trial `pow_nonce` succeeds independently with probability $p = 2^{-D} = 2^{-22}$.
 - To mint $M$ distinct valid Sybil identities, an adversary must evaluate an expected:

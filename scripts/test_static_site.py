@@ -16,6 +16,7 @@ from build_site import build_site
 from sign_static_artifacts import load_seed, verify_signed_file
 from v4_crypto_ref import DEFAULT_OFFICIAL_ED25519_SEED, ed25519_pubkey_from_seed, jcs_bytes
 from verify_relay_registry import (
+    build_transparency_chain,
     load_and_verify_registry,
     verify_manifest_dict,
     verify_microlog_chain,
@@ -148,6 +149,25 @@ def check_internal_links_and_rendered_html(www: Path) -> None:
         page_text = (www / section_page).read_text(encoding="utf-8")
         assert 'aria-current="page"' in page_text, f"missing aria-current=\"page\" on {section_page}"
 
+    # Verify split ordered lists preserve numbering via start="N"
+    p2p_html = (www / "specs" / "05-p2p-wire-v5" / "index.html").read_text(encoding="utf-8")
+    assert 'start="2"' in p2p_html and 'start="3"' in p2p_html, "ordered list numbering lost in 05-p2p-wire-v5"
+    id_html = (www / "specs" / "01-identity-microlog" / "index.html").read_text(encoding="utf-8")
+    assert 'start="3"' in id_html, "ordered list numbering lost in 01-identity-microlog"
+
+    # Verify llms.txt preserves identifiers and includes all machine-readable endpoints
+    llms_txt = (www / "llms.txt").read_text(encoding="utf-8")
+    for required_tok in ("pk_id", "ftx_", "key_boxes", "relays-chain.json", "/vectors/", "/dl/SHA256SUMS"):
+        assert required_tok in llms_txt, f"llms.txt missing expected token {required_tok!r}"
+
+    # Verify Proofs 07 and 08 match Proof 04's ML-KEM-768 bound (no stale 2^252 bound)
+    for pf in ("07-pqxdh-forward-secrecy-and-blind-mailbox-proof", "08-pq-treekem-and-bft-rekey-proof"):
+        p_html = (www / "proofs" / pf / "index.html").read_text(encoding="utf-8")
+        assert "δ<sub><span class=\"mrm\">ML-KEM-768</span></sub>" in p_html, f"missing delta_ML-KEM-768 bound in {pf}"
+        assert "<span class=\"mnum\">q<sub>D</sub></span><span class=\"mden\">2<sup>252</sup></span>" not in p_html, (
+            f"stale q_D / 2^252 bound still present in {pf}"
+        )
+
 
 def check_production_key_and_microlog_guards() -> None:
     prev_env = os.environ.pop("FATEXT_OFFICIAL_KEY_SEED_HEX", None)
@@ -164,6 +184,33 @@ def check_production_key_and_microlog_guards() -> None:
             raise AssertionError("production load_seed accepted public repository dev key")
         except ValueError as exc:
             assert "ERR_PRODUCTION_DEV_KEY" in str(exc)
+
+        # Production mode with a non-dev official key must still refuse silent dev witness fallback
+        alt_seed = hashlib.sha3_256(b"test-only-non-dev-official-key").digest()
+        os.environ["FATEXT_OFFICIAL_KEY_SEED_HEX"] = alt_seed.hex()
+        relays, revoked = load_and_verify_registry(ROOT / "registry", now_ts=1796003600, min_pow_bits=22)
+        try:
+            build_transparency_chain(
+                ROOT / "registry",
+                relays,
+                revoked,
+                0,
+                1796003600,
+                alt_seed,
+                witness_seeds=None,
+                precollected_cosigs={},
+                production=True,
+            )
+            raise AssertionError("production build_transparency_chain silently fell back to dev witness seeds")
+        except ValueError as exc:
+            assert "ERR_PRODUCTION_DEV_WITNESS" in str(exc)
+
+        with tempfile.TemporaryDirectory() as tmp_prod:
+            try:
+                build_site(Path(tmp_prod) / "www", production=True)
+                raise AssertionError("production build_site succeeded without precollected witness cosigs")
+            except ValueError as exc:
+                assert "ERR_PRODUCTION_DEV_WITNESS" in str(exc)
     finally:
         os.environ.pop("FATEXT_OFFICIAL_KEY_SEED_HEX", None)
         if prev_env is not None:
@@ -288,7 +335,14 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:
         w1 = Path(t1) / "www"
         w2 = Path(t2) / "www"
+        # Pre-seed stale files in w1 to verify atomic build_site cleans obsolete artifacts
+        (w1 / "vectors").mkdir(parents=True, exist_ok=True)
+        (w1 / "stale_old.html").write_text("stale", encoding="utf-8")
+        (w1 / "vectors" / "stale.json").write_text("{}", encoding="utf-8")
         build_site(w1)
+        assert not (w1 / "stale_old.html").exists(), "stale root file survived build_site"
+        assert not (w1 / "vectors" / "stale.json").exists(), "stale vector file survived build_site"
+        assert "stale.json" not in (w1 / "dl" / "SHA256SUMS").read_text(encoding="utf-8")
         build_site(w2)
         d1 = tree_digest(w1)
         d2 = tree_digest(w2)

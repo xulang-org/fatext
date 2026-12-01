@@ -343,8 +343,16 @@ def _clean_summary(text: str) -> str:
     no_links = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
     no_code = re.sub(r"`([^`]+)`", r"\1", no_links)
     no_math = re.sub(r"\$\$([^$]+)\$\$|\$([^$\n]+)\$", lambda m: render_math_plain(m.group(1) or m.group(2)), no_code)
-    cleaned = re.sub(r"[*_]", "", no_math).replace("\\$", "$")
-    return re.sub(r"\s+", " ", cleaned).strip()[:180]
+    no_bold = re.sub(r"\*\*([^*]+)\*\*", r"\1", no_math)
+    no_ital = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", r"\1", no_bold)
+    cleaned = re.sub(r"\s+", " ", no_ital.replace("\\$", "$")).strip()
+    if len(cleaned) <= 180:
+        return cleaned
+    cut = cleaned[:179]
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    cut = cut.rstrip(" ,;:(-[")
+    return cut + "…"
 
 
 def render_markdown(md_text: str) -> tuple[str, str, str]:
@@ -418,9 +426,11 @@ def render_markdown(md_text: str) -> tuple[str, str, str]:
         m_li = re.match(r"^([-*]|\d+\.)\s+", stripped)
         if m_li:
             is_ordered = m_li.group(1).endswith(".")
+            start_num = int(m_li.group(1)[:-1]) if is_ordered else 1
             list_pat = r"^\s*\d+\.\s+" if is_ordered else r"^\s*[-*]\s+"
             tag = "ol" if is_ordered else "ul"
             cls = "policy-list ordered" if is_ordered else "policy-list"
+            start_attr = f' start="{start_num}"' if (is_ordered and start_num != 1) else ""
             items: list[str] = []
             while i < n and re.match(list_pat, lines[i]):
                 item_txt = re.sub(list_pat, "", lines[i]).strip()
@@ -431,7 +441,7 @@ def render_markdown(md_text: str) -> tuple[str, str, str]:
                     item_txt += " " + lines[i].strip()
                     i += 1
                 items.append(f"<li>{render_inline(item_txt)}</li>")
-            out.append(f'<{tag} class="{cls}">{"".join(items)}</{tag}>')
+            out.append(f'<{tag} class="{cls}"{start_attr}>{"".join(items)}</{tag}>')
             continue
 
         para_lines = [stripped]

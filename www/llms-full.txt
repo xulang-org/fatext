@@ -364,7 +364,7 @@ This document defines the adversary classes, trust boundaries, and security guar
 
 ## 1. Sybil Minting Work Lower Bound
 
- modeling `SHA3-256` (Keccak-$f[1600]$, 24 rounds) as a random oracle $H: \{0,1\}^* \to \{0,1\}^{256}$:
+Modeling `SHA3-256` (Keccak-$f[1600]$, 24 rounds) as a random oracle $H: \{0,1\}^* \to \{0,1\}^{256}$:
 
 - Each trial `pow_nonce` succeeds independently with probability $p = 2^{-D} = 2^{-22}$.
 - To mint $M$ distinct valid Sybil identities, an adversary must evaluate an expected:
@@ -478,7 +478,7 @@ Every `fatext v4.0` binary ships with a verified snapshot of `relays.json` signe
 
 Let the honest mesh contain $H$ active `--seed` nodes (each verified at `pow_bits >= 22`), and suppose an adversary invests total hashing budget $W$ (`SHA3-256` evaluations) to inject $S \approx W / 2^{22}$ Sybil `--seed` nodes.
 
- Crucially, a node's DHT coordinate is **not** freely chosen after PoW:
+Crucially, a node's DHT coordinate is **not** freely chosen after PoW:
 $$\text{node\_key} = \text{SHA3-256}(\text{"fatext-v4-dht-node\n"} \parallel \text{agent\_id}),$$
 where `agent_id` is fixed by $(PK_0, t_0, \text{pow\_nonce})$. To place a Sybil node within the $k$-closest XOR neighborhood of a specific target key $T$ (an interval of measure $k / H$ in $\{0,1\}^{256}$), each valid `22-bit` PoW identity lands in that neighborhood independently with probability $q = k / (H + S)$.
 
@@ -564,7 +564,7 @@ Offline relay queues (`Drop-Box`) cannot execute interactive ephemeral Diffie-He
 
 **Statement**: Let $E^*$ be an offline Drop-Box envelope encapsulated against claimed prekey $EK_{m,j^*}$ and decrypted at time $t_{\text{burn}}$. Suppose an adversary $\mathcal{A}$ records all network ciphertexts from $t = 0$ and, at any time $t_{\text{comp}} > t_{\text{burn}}$, compromises $B$'s full persistent state (`master.seed` + remaining unburned `prekeys.json` + all seed relay storage). Modeling `SHA3-256` as a random oracle, $\mathcal{A}$'s IND-CCA2 advantage in distinguishing the plaintext of $E^*$ is bounded by:
 
-$$\text{Adv}^{\text{fs-ind-cca2}}_{\text{DropBox-PQXDH}}(\mathcal{A}) \le \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_1),\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_2) + \frac{q_D}{2^{252}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_3) + \text{Adv}^{\text{euf-cma}}_{\text{Schnorr}}(\mathcal{B}_4).$$
+$$\text{Adv}^{\text{fs-ind-cca2}}_{\text{DropBox-PQXDH}}(\mathcal{A}) \le \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_1) + \frac{q_H + q_D}{2^{256}},\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_2) + q_D \cdot \delta_{\text{ML-KEM-768}} + \frac{q_H}{2^{256}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_3) + \text{Adv}^{\text{euf-cma}}_{\text{Schnorr}}(\mathcal{B}_4).$$
 
 **Proof**:
 1. **Authenticity against Malicious Relay Substitution**: Before encapsulating, the sender verifies $B$'s `ristretto255` Schnorr signature $\sigma_{m,j^*}$ binding $(B, kv, opk\_id, EK_{m,j^*})$ to $B$'s verified `microlog` $PK_{\text{id}}$. Substituting a rogue prekey reduces directly to Schnorr EUF-CMA ($\text{Adv}^{\text{euf-cma}}_{\text{Schnorr}}$).
@@ -612,7 +612,7 @@ For $N$ active members, let $M = 2^{\lceil \log_2 \max(N, 2) \rceil}$ be the lea
 
 **Statement**: Let $H_{\text{tree}} = \lceil \log_2 M \rceil$ denote the tree height. Suppose member $u^*$ is evicted via `room kick` (blanking all nodes on $\text{DirectPath}(M + u^*)$) or heals a compromised state via `room update` at epoch $e$. Modeling `SHA3-256` / `SHAKE256` as PRFs/ROs, any adversary $\mathcal{A}$ holding the evicted member's full historical state (or the pre-update leaked state of $u^*$) distinguishes $K_{\text{room}, e}$ from uniform random with advantage at most:
 
-$$\text{Adv}^{\text{pcs-fs}}_{\text{PQ-TreeKEM}}(\mathcal{A}) \le H_{\text{tree}} \cdot \left( \text{Adv}^{\text{prf}}_{\text{SHA3/SHAKE}}(\mathcal{B}_1) + \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_2),\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_3) + \frac{q_D}{2^{252}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_4) \right).$$
+$$\text{Adv}^{\text{pcs-fs}}_{\text{PQ-TreeKEM}}(\mathcal{A}) \le H_{\text{tree}} \cdot \left( \text{Adv}^{\text{prf}}_{\text{SHA3/SHAKE}}(\mathcal{B}_1) + \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_2) + \frac{q_H + q_D}{2^{256}},\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_3) + q_D \cdot \delta_{\text{ML-KEM-768}} + \frac{q_H}{2^{256}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_4) \right).$$
 
 **Proof (Hybrid Argument over Direct Path)**:
 - **Tree Invariant Violation Check**: On `room kick`, `treekem_resize_or_init_arrays` blanks every internal `EK` along the evicted leaf's ancestor path, forcing `treekem_resolution` to split around the evicted leaf so zero `tree_boxes` are encrypted under any key ever known to $u^*$. On `room update` by $u^*$, $s_{v_0}$ is freshly sampled from CSPRNG, overwriting every ancestor secret along $\text{DirectPath}(M + u^*)$.

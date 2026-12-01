@@ -53,8 +53,17 @@ def build_witness_cosigs(
     epoch: int,
     registry_hash: str,
     witness_seeds: dict[str, bytes] | None = None,
+    *,
+    allow_dev_fallback: bool = True,
 ) -> list[dict[str, str]]:
-    seeds = witness_seeds if witness_seeds is not None else DEFAULT_WITNESS_SEEDS
+    if witness_seeds is None:
+        if not allow_dev_fallback:
+            raise ValueError(f"ERR_PRODUCTION_DEV_WITNESS: missing precollected witness_cosigs for epoch {epoch}")
+        seeds = DEFAULT_WITNESS_SEEDS
+    else:
+        if not allow_dev_fallback and uses_dev_witness_seeds(witness_seeds):
+            raise ValueError("ERR_PRODUCTION_DEV_WITNESS: refusing dev witness seeds in production mode")
+        seeds = witness_seeds
     out: list[dict[str, str]] = []
     for wid in sorted(seeds.keys()):
         out.append({
@@ -166,11 +175,15 @@ def build_transparency_chain(
     seed32: bytes,
     witness_seeds: dict[str, bytes] | None = None,
     precollected_cosigs: dict[str, list[dict[str, Any]]] | None = None,
+    *,
+    production: bool = False,
 ) -> list[dict[str, Any]]:
     hist_path = registry_dir / "chain_history.json"
     hist_doc = json.loads(hist_path.read_text(encoding="utf-8"))
     hist_list = hist_doc.get("historical_epochs", [])
     head_op = hist_doc.get("head_op_summary", "checkpoint")
+    if head_epoch <= 0:
+        head_epoch = len(hist_list) + 1
     if len(hist_list) != head_epoch - 1:
         raise ValueError(f"chain_history.json has {len(hist_list)} entries, expected {head_epoch - 1}")
 
@@ -190,7 +203,7 @@ def build_transparency_chain(
         elif "witness_cosigs" in item:
             w_cosigs = item["witness_cosigs"]
         else:
-            w_cosigs = build_witness_cosigs(ep, reg_h, witness_seeds)
+            w_cosigs = build_witness_cosigs(ep, reg_h, witness_seeds, allow_dev_fallback=not production)
         entries.append({
             "entry_sig": esig,
             "epoch": ep,
@@ -209,7 +222,7 @@ def build_transparency_chain(
     if precollected_cosigs is not None and str(head_epoch) in precollected_cosigs:
         head_w_cosigs = precollected_cosigs[str(head_epoch)]
     else:
-        head_w_cosigs = build_witness_cosigs(head_epoch, head_reg_h, witness_seeds)
+        head_w_cosigs = build_witness_cosigs(head_epoch, head_reg_h, witness_seeds, allow_dev_fallback=not production)
     entries.append({
         "entry_sig": head_esig,
         "epoch": head_epoch,
@@ -563,6 +576,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--registry-dir", type=Path, default=ROOT / "registry")
     ap.add_argument("--now", type=int, default=1796003600, help="Unix timestamp for manifest expiry check (<=0 uses current wall clock)")
+    ap.add_argument("--head-epoch", type=int, default=0, help="Registry head epoch (<=0 derives from chain_history.json)")
+    ap.add_argument("--generated-at", type=int, default=1796003600, help="Transparency chain head generated_at (<=0 uses --now)")
     ap.add_argument("--min-pow-bits", type=int, default=22)
     ap.add_argument("--seed-file", type=Path, default=None)
     ap.add_argument("--witness-cosigs-file", type=Path, default=None)
@@ -570,6 +585,7 @@ def main() -> int:
     args = ap.parse_args()
 
     now_ts = args.now if args.now > 0 else int(time.time())
+    gen_at = args.generated_at if args.generated_at > 0 else now_ts
     production = args.production or os.environ.get("FATEXT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
     try:
         seed32 = load_seed(args.seed_file, production=production)
@@ -586,11 +602,12 @@ def main() -> int:
             args.registry_dir,
             relays,
             revoked,
-            12,
-            1796003600,
+            args.head_epoch,
+            gen_at,
             seed32,
             witness_seeds=None if production else DEFAULT_WITNESS_SEEDS,
             precollected_cosigs=precollected,
+            production=production,
         )
         head = verify_transparency_chain_entries(chain, pub32, witness_pubs=witness_pubs, quorum=quorum)
     except Exception as exc:
