@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof</title>
+  <meta name="description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key recov">
+  <link rel="canonical" href="https://fatext.com/proofs/06-did-plc-cold-recovery-crdt-proof/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof">
+  <meta property="og:description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key recov">
+  <meta property="og:url" content="https://fatext.com/proofs/06-did-plc-cold-recovery-crdt-proof/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof">
+  <meta name="twitter:description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key recov">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/" class="active">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/proofs/">proofs</a> / <span>06-did-plc-cold-recovery-crdt-proof</span></div>
+<article class="doc-article">
+<h1 id="proof-06-four-law-byzantine-crdt-join-semilattice-non-terminal-cold-recovery">Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery</h1>
+<p class="help-p"><code>fatext v4.0</code> upgrades single-writer identity logs (<code>microlog.json</code>) from a terminal-freeze model to a <strong>four-law <a href="https://martin.kleppmann.com/2025/03/31/papoc-keynote-byzantine.html">Byzantine CRDT</a> bounded join-semilattice</strong> with non-terminal cold-key recovery inspired by [AT Protocol <code>did:plc</code>](https://web.plc.directory/spec/v0.1/did-plc) and <a href="https://arxiv.org/html/2606.31759v1">Decoupling Trust in BFT-CRDTs</a>.</p>
+<h2 class="sec-h" id="1-algebraic-state-space-merge-operator"><span>1. Algebraic State Space &amp; Merge Operator</span></h2>
+<p class="help-p">For a fixed self-certifying <code>agent_id</code> (<code>pow_bits &gt;= 22</code> at <code>seq = 0</code>), every cryptographically verified <code>microlog</code> trace $T = [E_0, E_1, \dots, E_m]$ maps to an abstract state:</p>
+<pre class="term">$$\sigma(T) \in \mathcal{S} = \text{Revoked} \;\sqcup\; \bigcup_{r \in \mathbb{N}} \{r\} \times \left(\text{Frozen} \;\sqcup\; \mathcal{C}_r\right)$$</pre>
+<p class="help-p">where $r = \text{recovery\_count}(T) \ge 0$ counts verified <code>recover</code> transitions along $T$, $\mathcal{C}_r$ is the set of prefix-consistent active chains at recovery epoch $r$, and $\text{Revoked}$ absorbs any chain ending in a valid <code>revoke</code> event signed by any historical $pk_{\text{id}}(1..kv)$.</p>
+<p class="help-p">Given local state $S_A$ and incoming verified state $S_B$, <code>merge_peer_microlog</code> computes $S_A \sqcup S_B$ under strict lexicographic dominance:</p>
+<ul class="policy-list"><li>**Law 1 (<code>Tombstone-Wins</code>)**: If $S_A \in \text{Revoked}$ or $S_B \in \text{Revoked}$, output $\text{Revoked}$ (clearing any prior equivocation freeze file).</li><li>**Law 2 (<code>Cold-Recovery-Override</code>)**: Otherwise, let $r_A, r_B$ denote the verified <code>recovery_count</code> values of $S_A, S_B$. If $r_B &gt; r_A$, output $S_B$ (clearing any hot-key equivocation freeze at $r_A$); symmetrically if $r_A &gt; r_B$, output $S_A$.</li><li>**Law 3 (<code>Equivocation-Freeze</code>)**: Otherwise ($r_A = r_B = r$), if either $S_A$ or $S_B$ is $\text{Frozen}$, or there exists index $i \le \min(|T_A|, |T_B|) - 1$ with $\text{SHA3-256}(E_{A,i}) \ne \text{SHA3-256}(E_{B,i})$, output $(r, \text{Frozen})$ and persist the compact two-event fraud proof <code>(E_{A,i}, E_{B,i})</code>.</li><li>**Law 4 (<code>Monotonic Valid Extension</code>)**: Otherwise $T_A$ and $T_B$ share a common prefix (<code>T_A \preceq T_B</code> or <code>T_B \preceq T_A</code>); output the longer chain $\arg\max(|T_A|, |T_B|)$.</li></ul>
+<h2 class="sec-h" id="2-theorem-61-strong-eventual-consistency-under-byzantine-hot-key-equivocation"><span>2. Theorem 6.1 (Strong Eventual Consistency under Byzantine Hot-Key Equivocation)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Assuming <code>SHA3-256</code> (<a href="https://csrc.nist.gov/pubs/fips/202/final">NIST FIPS 202</a>) collision resistance, $(\mathcal{S}, \sqcup)$ is a commutative, associative, and idempotent join-semilattice:</p>
+<pre class="term">$$\forall X, Y, Z \in \mathcal{S}:\quad X \sqcup X = X,\quad X \sqcup Y = Y \sqcup X,\quad (X \sqcup Y) \sqcup Z = X \sqcup (Y \sqcup Z).$$</pre>
+<p class="help-p"><strong>Proof</strong>: Define the partial order $\sqsubseteq$ on $\mathcal{S}$ as the ordinal sum:</p>
+<ul class="policy-list"><li>$\text{Revoked}$ is the unique top element $\top$ ($\forall X \in \mathcal{S},\; X \sqsubseteq \text{Revoked}$).</li><li>Across distinct recovery epochs $r_1 &lt; r_2$, every $(r_1, u_1) \sqsubset (r_2, u_2)$ regardless of whether $u_1$ was a clean chain in $\mathcal{C}_{r_1}$ or $\text{Frozen}$.</li><li>Within a fixed recovery epoch $r$, $(r, \text{Frozen})$ is the local top above $\mathcal{C}_r$: for $T_1, T_2 \in \mathcal{C}_r$, $T_1 \sqsubseteq T_2 \iff T_1$ is a prefix of $T_2$; if $T_1, T_2$ diverge at some sequence index $i$ ($\text{SHA3-256}(E_{1,i}) \ne \text{SHA3-256}(E_{2,i})$), their least upper bound in $\{r\} \times (\text{Frozen} \sqcup \mathcal{C}_r)$ is uniquely $(r, \text{Frozen})$.</li></ul>
+<p class="help-p">Because every pair of elements in an ordinal sum of join-semilattices possesses a unique least upper bound $\sup(X, Y)$ that matches Laws 1–4 case-by-case, $\sqcup$ is automatically idempotent, commutative, and associative. Consequently, honest peers observing arbitrary gossip permutations or partition heals converge deterministically to the exact same state without global consensus. $\square$</p>
+<h2 class="sec-h" id="3-theorem-62-unforgeability-of-cold-recovery-anchor-immutability"><span>3. Theorem 6.2 (Unforgeability of Cold Recovery &amp; Anchor Immutability)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Let an honest agent anchor <code>commitment</code> $C_{\text{rec}} = \text{SHA3-256}(\text{&quot;fatext-v4-recovery-commit\n&quot;} \parallel \text{agent\_id} \parallel \text{&quot;\n&quot;} \parallel PK_{\text{rec}})$ in a <code>recovery_commit</code> event while keeping the 32-byte <code>recovery.seed</code> air-gapped. Suppose an adversary compromises the online <code>master.seed</code> (learning all hot scalars $sk_{\text{id}}(1..kv)$) and makes $q_H$ random-oracle queries and $q_S$ signing queries. The adversary&#x27;s probability of either:</p>
+<ul class="policy-list"><li>overwriting $C_{\text{rec}}$ via hot-key events, or</li><li>forging an accepted <code>recover</code> event advancing $r \to r + 1$</li></ul>
+<p class="help-p">is bounded by:</p>
+<pre class="term">$$\text{Adv}^{\text{forge-rec}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\text{Schnorr-ristretto255}}(\mathcal{B}) + \frac{q_H + 1}{2^{256}}.$$</pre>
+<p class="help-p"><strong>Proof</strong>:</p>
+<ul class="policy-list"><li><strong>Anchor Lock</strong>: <code>verify_microlog_chain</code> rejects any second <code>recovery_commit</code> event once <code>st.recovery_commit</code> is non-empty (<code>ERR_MICROLOG_RECOVERY_LOCKED</code>). Only a valid <code>recover</code> event can rotate <code>st.recovery_commit -&gt; ev.next_recovery_commit</code>.</li><li><strong>Preimage + Dual-Signature Reduction</strong>: Accepting <code>ev.type == &quot;recover&quot;</code> requires both $\text{SHA3-256}(\text{&quot;fatext-v4-recovery-commit\n&quot;} \parallel \text{agent\_id} \parallel \text{&quot;\n&quot;} \parallel PK&#x27;_{\text{rec}}) = C_{\text{rec}}$ and a valid [RFC 9496 <code>ristretto255</code>](https://www.rfc-editor.org/info/rfc9496/) Schnorr signature <code>sig_recovery</code> under $PK&#x27;_{\text{rec}}$ over <code>&quot;fatext-v4-microlog\n&quot; || JCS(ev_unsigned)</code>.</li><li>Case A ($PK&#x27;_{\text{rec}} \ne PK_{\text{rec}}$): $\mathcal{A}$ exhibits a distinct second preimage for $C_{\text{rec}}$ under <code>SHA3-256</code>, occurring with probability at most $(q_H + 1)/2^{256}$ in the Random Oracle Model.</li><li>Case B ($PK&#x27;_{\text{rec}} = PK_{\text{rec}}$): Reduction $\mathcal{B}$ embeds its Schnorr EUF-CMA challenge public key as $PK_{\text{rec}}$, computes $C_{\text{rec}}$ honestly, and hands $\mathcal{A}$ the entire online <code>master.seed</code> directly (since <code>recovery.seed</code> is cryptographically independent of <code>master.seed</code>). Any valid <code>sig_recovery</code> output by $\mathcal{A}$ is a direct existential forgery under $PK_{\text{rec}}$, reducing via the Forking Lemma to Discrete Logarithm in prime-order <code>ristretto255</code> ($\ell \approx 2^{252}$). $\square$</li></ul>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/proofs/06-did-plc-cold-recovery-crdt-proof.md">/proofs/06-did-plc-cold-recovery-crdt-proof.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

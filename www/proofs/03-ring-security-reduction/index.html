@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof 03 — Security Reductions for Scoped bLSAG over ristretto255 — fatext v4.0 Proof</title>
+  <meta name="description" content="We prove Unforgeability, Signer Anonymity, Same-Scope Linkability, and Cross-Scope Unlinkability for crypto/ring over the prime-order group $\mathbb{G} = \text{ristretto255}$ (RFC ">
+  <link rel="canonical" href="https://fatext.com/proofs/03-ring-security-reduction/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Proof 03 — Security Reductions for Scoped bLSAG over ristretto255 — fatext v4.0 Proof">
+  <meta property="og:description" content="We prove Unforgeability, Signer Anonymity, Same-Scope Linkability, and Cross-Scope Unlinkability for crypto/ring over the prime-order group $\mathbb{G} = \text{ristretto255}$ (RFC ">
+  <meta property="og:url" content="https://fatext.com/proofs/03-ring-security-reduction/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Proof 03 — Security Reductions for Scoped bLSAG over ristretto255 — fatext v4.0 Proof">
+  <meta name="twitter:description" content="We prove Unforgeability, Signer Anonymity, Same-Scope Linkability, and Cross-Scope Unlinkability for crypto/ring over the prime-order group $\mathbb{G} = \text{ristretto255}$ (RFC ">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/" class="active">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/proofs/">proofs</a> / <span>03-ring-security-reduction</span></div>
+<article class="doc-article">
+<h1 id="proof-03-security-reductions-for-scoped-blsag-over-ristretto255">Proof 03 — Security Reductions for Scoped <code>bLSAG</code> over <code>ristretto255</code></h1>
+<p class="help-p">We prove Unforgeability, Signer Anonymity, Same-Scope Linkability, and Cross-Scope Unlinkability for <code>crypto/ring</code> over the prime-order group $\mathbb{G} = \text{ristretto255}$ (<a href="https://www.rfc-editor.org/info/rfc9496/">RFC 9496</a>) of prime order $\ell = 2^{252} + 27742317777372353535851937790883648493$, extending <a href="https://eprint.iacr.org/2004/027.pdf">Liu-Wei-Wong LSAG</a>.</p>
+<h2 class="sec-h" id="1-elimination-of-cofactor-8-key-image-malleability"><span>1. Elimination of Cofactor-8 Key-Image Malleability</span></h2>
+<p class="help-p">On raw Curve25519/Ed25519 ($|\mathcal{E}| = 8\ell$), adding an 8-torsion point $T_8$ to a key image $I&#x27; = I + T_8$ yields 8 distinct byte encodings that satisfy naive verification unless every verifier computes $[\ell]I \stackrel{?}{=} \mathcal{O}$ (<code>253</code> extra point doublings), enabling rate-limit bypass and double-voting.</p>
+<p class="help-p">By operating exclusively in the quotient group $\mathbb{G} = \text{ristretto255}$:</p>
+<ul class="policy-list"><li>Every successful <code>decode_element</code> maps 1-to-1 onto a unique element of $\mathbb{G}$ of order dividing $\ell$.</li><li>Since $\ell$ is prime, checking <code>I != identity()</code> is necessary and sufficient to guarantee $\text{ord}(I) = \ell$ in $O(1)$ time with <strong>zero</strong> torsion coset malleability.</li></ul>
+<h2 class="sec-h" id="2-theorem-31-linkable-unforgeability-euf-cma"><span>2. Theorem 3.1 (Linkable Unforgeability — EUF-CMA)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Under the Discrete Logarithm (DL) assumption in $\mathbb{G}$ and modeling $H_{\text{idx}}$ (<a href="https://www.rfc-editor.org/info/rfc9380/">RFC 9380</a> Elligator 2 double-map) and $H_s$ (<code>SHAKE256</code> mod $\ell$) as programmable random oracles, no PPT adversary $\mathcal{A}$ without any secret key in ring $\mathcal{R} = (PK_0, \dots, PK_{n-1})$ can produce a valid <code>Scoped bLSAG</code> signature, nor can an adversary controlling $k &lt; n$ ring keys produce $k + 1$ valid signatures under the same <code>scope</code> with pairwise distinct key images $I_1, \dots, I_{k+1}$.</p>
+<p class="help-p"><strong>Reduction Sketch (Forking Lemma)</strong>:</p>
+<ul class="policy-list"><li>Embed DL challenge $Y = [x^*]B$ into target ring public keys and program $H_{\text{idx}}(PK_i, \text{scope}) = [r_i]B$ with known $r_i \xleftarrow{\$} \mathbb{Z}_\ell^*$.</li><li>Signing oracle queries on corrupted/honest indices are simulated without $x^*$ by programming $H_s$ on randomly sampled $(c_i, s_i)$ (with $I = [r_\pi]PK_\pi = [x_\pi r_\pi]B$ computable directly from $PK_\pi$ and $r_\pi$!).</li><li>Rewinding $\mathcal{A}$ at the gap index $\pi$ of the closed challenge ring yields two transcripts sharing $(L_\pi, R_\pi)$ with $c_\pi \ne c&#x27;_\pi$ and $[s_\pi - s&#x27;_\pi]B = [c&#x27;_\pi - c_\pi]PK_\pi$, extracting $x_\pi = (s_\pi - s&#x27;_\pi)(c&#x27;_\pi - c_\pi)^{-1} \pmod \ell$.</li><li>For linkability: any valid ring closure enforces $\log_B(PK_\pi) = \log_{H_{\text{idx}}(PK_\pi, \text{scope})}(I)$ at the extracted index $\pi$. By duplicate-free ring validation (<code>validate_ring</code>), the $k$ corrupted members determine at most $k$ valid key images $\{[x_j]H_{\text{idx}}(PK_j, \text{scope})\}_{j=1}^k$, so a $(k+1)$-th distinct valid $I$ extracts the discrete log of an uncorrupted key. $\square$</li></ul>
+<h2 class="sec-h" id="3-theorem-32-signer-anonymity-cross-scope-unlinkability-under-ddh"><span>3. Theorem 3.2 (Signer Anonymity &amp; Cross-Scope Unlinkability under DDH)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Under the Decisional Diffie-Hellman (DDH) assumption in $\mathbb{G}$ and the Random Oracle Model:</p>
+<ul class="policy-list"><li>Within a single <code>scope</code>, <code>(I, c_0, s_0, ..., s_{n-1})</code> reveals no information beyond $I = [x_\pi]H_{\text{idx}}(PK_\pi, \text{scope})$.</li><li>Across two distinct scopes $\text{scope}_1 \ne \text{scope}_2$, the tuple $(PK_\pi, I_1, I_2)$ where $I_b = [x_\pi]H_{\text{idx}}(PK_\pi, \text{scope}_b)$ is computationally indistinguishable from $(PK_\pi, U_1, U_2)$ for independent uniform $U_1, U_2 \xleftarrow{\$} \mathbb{G} \setminus \{\mathcal{O}\}$.</li></ul>
+<p class="help-p"><strong>Proof Sketch</strong>: Given DDH tuple $(B, A = [x]B, H = [y]B, Z)$ where $Z = [xy]B$ or uniform, set $PK_\pi = A$, program $H_{\text{idx}}(PK_\pi, \text{scope}^*) = H$, and set $I^* = Z$; simulate the zero-knowledge ring transcript via HVZK programming of $H_s$. Any distinguisher linking $(PK_\pi, \text{scope}_1)$ and $(PK_\pi, \text{scope}_2)$ distinguishes DDH tuples $(B, [x]B, [y_2]B, [xy_2]B)$ from random with identical advantage (up to Elligator 2 uniformity bias $&lt; 2^{-252}$). $\square$</p>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/proofs/03-ring-security-reduction.md">/proofs/03-ring-security-reduction.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

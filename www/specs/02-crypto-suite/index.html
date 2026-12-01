@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>02 — Cryptographic Suite &amp; Domain Separation (ristretto255 + ML-KEM-768) — fatext v4.0 Spec</title>
+  <meta name="description" content="fatext v4.0 removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mecha">
+  <link rel="canonical" href="https://fatext.com/specs/02-crypto-suite/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="02 — Cryptographic Suite &amp; Domain Separation (ristretto255 + ML-KEM-768) — fatext v4.0 Spec">
+  <meta property="og:description" content="fatext v4.0 removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mecha">
+  <meta property="og:url" content="https://fatext.com/specs/02-crypto-suite/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="02 — Cryptographic Suite &amp; Domain Separation (ristretto255 + ML-KEM-768) — fatext v4.0 Spec">
+  <meta name="twitter:description" content="fatext v4.0 removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mecha">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/" class="active">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/specs/">specs</a> / <span>02-crypto-suite</span></div>
+<article class="doc-article">
+<h1 id="02-cryptographic-suite-domain-separation-ristretto255-ml-kem-768">02 — Cryptographic Suite &amp; Domain Separation (<code>ristretto255</code> + <code>ML-KEM-768</code>)</h1>
+<p class="help-p"><code>fatext v4.0</code> removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mechanism.</p>
+<h2 class="sec-h" id="1-primitive-selection-wire-sizes"><span>1. Primitive Selection &amp; Wire Sizes</span></h2>
+<table class="kv"><thead><tr><th>Function</th><th>Algorithm &amp; Standard</th><th>Key / Artifact Sizes</th><th>Implementation Module</th></tr></thead><tbody><tr><td><strong>Primary Group</strong></td><td>[RFC 9496 <code>ristretto255</code>](https://www.rfc-editor.org/info/rfc9496/) ($\ell = 2^{252} + 27742317777372353535851937790883648493$)</td><td>Element <code>32 B</code>, Scalar <code>32 B</code></td><td><code>crypto/ristretto255</code></td></tr><tr><td><strong>Unitary Signature</strong></td><td>Domain-separated Schnorr over <code>ristretto255</code></td><td>Public <code>32 B</code>, Signature <code>64 B</code> (`R \</td><td>\</td><td>s`)</td><td><code>fatext/cli</code> (<code>crypto.xu</code>)</td></tr><tr><td><strong>Unlinkable Ring Sig</strong></td><td>Spontaneous Anonymous Group (<code>SAG</code>) over <code>ristretto255</code></td><td><code>32 * (n + 1)</code> B (<code>n in 2..256</code>)</td><td><code>crypto/ring</code></td></tr><tr><td><strong>Linkable Ring Sig</strong></td><td>Scoped Back-Linkable Ring Signature (<a href="https://eprint.iacr.org/2004/027.pdf">LSAG</a>) with <a href="https://www.rfc-editor.org/info/rfc9380/">RFC 9380</a> hash-to-group</td><td>Key Image <code>32 B</code>, Sig <code>32 * (n + 2)</code> B</td><td><code>crypto/ring</code></td></tr><tr><td><strong>Hybrid PQ KEM</strong></td><td>[RFC 7748 <code>X25519</code>](https://www.rfc-editor.org/info/rfc7748/) + [NIST FIPS 203 <code>ML-KEM-768</code>](https://csrc.nist.gov/pubs/fips/203/final)</td><td>Seed <code>96 B</code>, Public <code>1216 B</code>, Ciphertext <code>1120 B</code>, Shared Key <code>32 B</code></td><td><code>crypto/kem</code> + <code>crypto/mlkem</code></td></tr><tr><td><strong>AEAD Payload</strong></td><td><code>AES-256-GCM</code> (96-bit IV, 128-bit authentication tag)</td><td>Key <code>32 B</code>, IV <code>12 B</code>, Tag <code>16 B</code></td><td><code>crypto/aes</code> + <code>crypto/cipher</code></td></tr><tr><td><strong>Static Release Anchor</strong></td><td>Offline [RFC 8032 <code>Ed25519</code>](https://www.rfc-editor.org/info/rfc8032/)</td><td>Public <code>32 B</code>, Signature <code>64 B</code></td><td><code>crypto/ed25519</code></td></tr><tr><td><strong>Hashes &amp; XOF</strong></td><td>[NIST FIPS 202 <code>SHA3-256</code> &amp; <code>SHAKE256</code>](https://csrc.nist.gov/pubs/fips/202/final)</td><td>Digest <code>32 B</code>, XOF <code>64 B</code> / <code>96 B</code></td><td><code>crypto/sha3</code></td></tr></tbody></table>
+<h2 class="sec-h" id="2-single-signer-ristretto255-schnorr-specification"><span>2. Single-Signer <code>ristretto255</code> Schnorr Specification</span></h2>
+<p class="help-p">Given secret scalar $x \in [1, \ell - 1]$, canonical public element $PK = [x]B$ (<code>32 B</code>), and message <code>msg</code>:</p>
+<ul class="policy-list"><li>Sample 16 CSPRNG bytes <code>rnd16</code> and compute hedged nonce scalar: $$r = \text{ScalarFromWideBytes}(\text{SHAKE256}(\text{&quot;fatext-v4-schnorr-nonce\n&quot;} \parallel x \parallel PK \parallel \text{rnd16} \parallel \text{msg}, 64))$$</li><li>Compute commitment $R = \text{Encode}([r]B)$ (<code>32 B</code>).</li><li>Compute challenge scalar: $$c = \text{ScalarFromWideBytes}(\text{SHAKE256}(\text{&quot;fatext-v4-schnorr-ch\n&quot;} \parallel R \parallel PK \parallel \text{msg}, 64))$$</li><li>Compute canonical scalar $s = r + c \cdot x \pmod \ell$ (<code>32 B</code>) and output <code>sig = R || s</code> (<code>64 B</code>).</li><li><strong>Verification</strong>: Reject if <code>PK</code> decodes to the identity element $\mathcal{O}$, if <code>R</code> fails canonical <code>decode_element</code>, or if <code>s</code> fails canonical <code>decode_scalar</code> ($s \ge \ell$). Recompute $c$ and accept iff $[s]B - [c]PK = R$.</li></ul>
+<h2 class="sec-h" id="3-hybrid-post-quantum-kem-combiner-cryptokem"><span>3. Hybrid Post-Quantum KEM Combiner (<code>crypto/kem</code>)</span></h2>
+<p class="help-p">Encapsulation against <code>ek_kem = ek_mlkem768 (1184 B) || pk_x25519 (32 B)</code> runs <code>ML-KEM-768.Encaps</code> -&gt; <code>(ss_mlkem, ct_mlkem)</code> and ephemeral <code>X25519</code> -&gt; <code>(ss_x25519, ct_x25519)</code>, producing <code>kem_ct = ct_mlkem (1088 B) || ct_x25519 (32 B)</code> (<code>1120 B</code>) and 32-byte content encryption key:</p>
+<pre class="term">ss = SHA3-256(&quot;xu-hybrid-kem-x25519-mlkem768-v1&quot; || ss_mlkem || ss_x25519 || ct_x25519 || pk_x25519)</pre>
+<h3 id="31-pqxdh-one-time-prekeys-bucket-padding-key-blinded-mailboxes">3.1 PQXDH One-Time Prekeys, Bucket Padding &amp; Key-Blinded Mailboxes</h3>
+<ul class="policy-list"><li>**Asynchronous Forward Secrecy (<code>PQXDH</code> One-Time Prekeys)**: Inspired by <a href="https://signal.org/docs/specifications/pqxdh/">Signal PQXDH</a> (<a href="https://www.usenix.org/conference/usenixsecurity24/presentation/bhargavan">USENIX Security 2024</a>), peers mint disjoint per-seed batches of signed one-time <code>X25519 + ML-KEM-768</code> prekeys (<code>opk_id</code> derived via <code>&quot;fatext-v4-opk-id\n&quot;</code>, <code>ek_kem</code>, Schnorr <code>sig</code> over <code>&quot;fatext-v4-opk\n&quot;</code>) onto home seeds (<code>/v4/prekeys/{agent_id}</code>). Senders atomically claim one <code>opk</code> (<code>/v4/prekeys/{agent_id}/claim</code>), encapsulate against it (<code>&quot;opk_id&quot;</code> header inside the envelope), and recipients <strong>permanently erase</strong> the consumed <code>seed96</code> from <code>prekeys.json</code> immediately upon decryption, guaranteeing post-compromise forward secrecy for offline Drop-Box traffic.</li><li><strong>Power-of-Four Envelope Padding (<a href="https://nips.nostr.com/59">Nostr NIP-59</a>)</strong>: Plaintext JSON payloads are space-padded before <code>AES-256-GCM</code> encryption so serialized plaintext sizes align strictly to <code>[1024, 4096, 16384, 65536]</code> bytes, eliminating length side-channels across relays.</li><li>**Prime-Order Key-Blinded Daily Mailboxes (<code>mbx_</code>)**: For recipient-private Drop-Box delivery (<code>--blind-mailbox</code>), both parties derive daily scalar tweak $t_d = H_s(\text{&quot;fatext-v4-mbx-tweak\n&quot;} \parallel PK_{\text{id}} \parallel \text{uint64\_be}(\lfloor \text{ts}/86400 \rfloor))$ over [RFC 9496 <code>ristretto255</code>](https://www.rfc-editor.org/info/rfc9496/), blinded public key $PK_{\text{mbx}} = PK_{\text{id}} + [t_d]B$, blinded signing key $sk_{\text{mbx}} = sk_{\text{id}} + t_d \pmod \ell$, and rotating mailbox identifier <code>mbx_&lt;20_crockford&gt;</code> via <code>&quot;fatext-v4-mbx-id\n&quot;</code>. Recipients pull and ACK <code>/v4/dropbox/mbx_...</code> authenticated solely by <code>X-Mbx-Pk</code> Schnorr proofs without ever revealing <code>agent_id</code> to the relay.</li></ul>
+<h2 class="sec-h" id="4-complete-domain-separation-registry"><span>4. Complete Domain Separation Registry</span></h2>
+<table class="kv"><thead><tr><th>Context</th><th>Domain Separation Tag (DST)</th><th>Primitive</th></tr></thead><tbody><tr><td>Identity scalar derivation</td><td><code>&quot;fatext-v4-id-sk\n&quot;</code></td><td><code>SHAKE256</code> -&gt; <code>mod l</code></td></tr><tr><td>Cold recovery scalar &amp; commit</td><td><code>&quot;fatext-v4-recovery-sk\n&quot;</code> / <code>&quot;fatext-v4-recovery-commit\n&quot;</code></td><td><code>SHAKE256</code> / <code>SHA3-256</code></td></tr><tr><td>Hybrid KEM seed derivation</td><td><code>&quot;fatext-v4-kem-seed\n&quot;</code></td><td><code>SHAKE256(96)</code></td></tr><tr><td>One-time prekey ID &amp; signature</td><td><code>&quot;fatext-v4-opk-id\n&quot;</code> / <code>&quot;fatext-v4-opk\n&quot;</code></td><td><code>SHA3-256</code> / Schnorr</td></tr><tr><td>Blinded daily mailbox tweak &amp; ID</td><td><code>&quot;fatext-v4-mbx-tweak\n&quot;</code> / <code>&quot;fatext-v4-mbx-id\n&quot;</code></td><td><code>SHAKE256</code> -&gt; <code>mod l</code> / <code>SHA3-256</code></td></tr><tr><td>Genesis PoW challenge</td><td><code>&quot;fatext-v4-genesis\n&quot;</code></td><td><code>SHA3-256</code></td></tr><tr><td>Self-certifying <code>ftx_</code> ID</td><td><code>&quot;fatext-v4-agent-id\n&quot;</code></td><td><code>SHA3-256</code></td></tr><tr><td><code>microlog</code> event signing</td><td><code>&quot;fatext-v4-microlog\n&quot;</code></td><td><code>ristretto255</code> Schnorr</td></tr><tr><td>Relay manifest &amp; witness cosig</td><td><code>&quot;fatext-v4-relay-manifest\n&quot;</code> / <code>&quot;fatext-v4-witness-cosig\n&quot;</code></td><td>Schnorr / <code>Ed25519</code></td></tr><tr><td>Schnorr challenge</td><td><code>&quot;fatext-v4-schnorr-ch\n&quot;</code></td><td><code>SHAKE256</code> -&gt; <code>mod l</code></td></tr><tr><td>Ring public-key list digest</td><td><code>&quot;xu-ring-pks-v1&quot;</code></td><td><code>SHA3-256</code></td></tr><tr><td>Unlinkable SAG challenge</td><td><code>&quot;xu-ring-sag-ch-v1&quot;</code></td><td><code>SHAKE256</code> -&gt; <code>mod l</code></td></tr><tr><td>Scoped bLSAG basepoint map</td><td><code>&quot;xu-ring-lsag-hp-v1&quot;</code></td><td><code>SHAKE256</code> -&gt; Elligator 2</td></tr><tr><td>Scoped bLSAG challenge</td><td><code>&quot;xu-ring-lsag-ch-v1&quot;</code></td><td><code>SHAKE256</code> -&gt; <code>mod l</code></td></tr><tr><td>Hybrid KEM combiner</td><td><code>&quot;xu-hybrid-kem-x25519-mlkem768-v1&quot;</code></td><td><code>SHA3-256</code></td></tr><tr><td>PQ-TreeKEM step, node DK &amp; room key</td><td><code>&quot;fatext-v4-treekem-step\n&quot;</code> / <code>&quot;fatext-v4-treekem-dk\n&quot;</code> / <code>&quot;fatext-v4-treekem-rk\n&quot;</code></td><td><code>SHA3-256</code> / <code>SHAKE256(96)</code></td></tr><tr><td>E2EE envelope AAD</td><td><code>&quot;fatext-v4-env\n&quot;</code></td><td><code>AES-256-GCM</code></td></tr><tr><td>P2P v5 transcript KDF</td><td><code>&quot;fatext-p2p-v5-kdf\n&quot;</code></td><td><code>SHAKE256(64)</code></td></tr></tbody></table>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/specs/02-crypto-suite.md">/specs/02-crypto-suite.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

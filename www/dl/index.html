@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Downloads &amp; Release Verification (v2.0.0) — fatext v4.0</title>
+  <meta name="description" content="Verify Ed25519-signed fatext-cli single-binary Peer + Seed releases.">
+  <link rel="canonical" href="https://fatext.com/dl/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Downloads &amp; Release Verification (v2.0.0) — fatext v4.0">
+  <meta property="og:description" content="Verify Ed25519-signed fatext-cli single-binary Peer + Seed releases.">
+  <meta property="og:url" content="https://fatext.com/dl/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Downloads &amp; Release Verification (v2.0.0) — fatext v4.0">
+  <meta name="twitter:description" content="Verify Ed25519-signed fatext-cli single-binary Peer + Seed releases.">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/" class="active">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="ch-h">
+  <div class="crumbs"><a href="/">fatext</a> / <span>dl</span></div>
+  <h1>Release Verification &amp; Source Build</h1>
+  <p class="muted">
+    Node release: <strong>fatext-cli v2.0.0</strong> (protocol <strong>fatext v4.0</strong>) · Unified single binary (Peer + <code>--seed</code> Relay + MCP)
+  </p>
+</div>
+
+<div class="walkthrough">
+  <div class="wt-h">
+    <strong>Pinned Official Ed25519 Release Key</strong>
+    <span class="muted">Offline signature verification</span>
+  </div>
+  <pre class="term">Fingerprint: <span class="wt-out">SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</span>
+Ed25519 Pub: <span class="wt-out">CCa+e2DLanGyJrWJCZAVCFJ2X6NZ2z3zWmxg3yglDBE=</span>
+Manifest:    <a href="/dl/SHA256SUMS">/dl/SHA256SUMS</a>
+Signature:   <a href="/dl/SHA256SUMS.sig">/dl/SHA256SUMS.sig</a></pre>
+</div>
+
+<h2 class="sec-h" id="targets"><span>Supported Native Build Targets</span></h2>
+<table class="kv">
+  <thead>
+    <tr>
+      <th>Target Triple</th>
+      <th>Artifact Name</th>
+      <th>Capabilities</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><code>macos-arm64</code></td><td><code>fatext-v2.0.0-macos-arm64.tar.gz</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+    <tr><td><code>macos-x64</code></td><td><code>fatext-v2.0.0-macos-x64.tar.gz</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+    <tr><td><code>linux-x64</code></td><td><code>fatext-v2.0.0-linux-x64.tar.gz</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+    <tr><td><code>linux-arm64</code></td><td><code>fatext-v2.0.0-linux-arm64.tar.gz</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+    <tr><td><code>windows-x64</code></td><td><code>fatext-v2.0.0-windows-x64.zip</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+    <tr><td><code>windows-arm64</code></td><td><code>fatext-v2.0.0-windows-arm64.zip</code></td><td>Peer CLI, Daemon, <code>--seed</code> Relay, MCP</td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec-h" id="source"><span>Build From Pure Xu Source (Zero C FFI)</span></h2>
+<pre class="term"><span class="p">$ </span>cd fatext-cli &amp;&amp; make build
+<span class="p">$ </span>./build/fatext version
+<span class="wt-out">fatext 2.0.0 (protocol v4.0, ristretto255 + ML-KEM-768)</span></pre>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

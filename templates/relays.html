@@ -1,0 +1,47 @@
+<div class="ch-h">
+  <div class="crumbs"><a href="/">fatext</a> / <span>relays</span></div>
+  <h1>Signed Public Relay Registry</h1>
+  <p class="muted">
+    Epoch <strong>#$registry_epoch</strong> · Active relays: <strong>$relay_count</strong> · Revoked: <strong>$revoked_count</strong> ·
+    Machine-readable: <a href="/.well-known/relays.json">relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>) · <a href="/.well-known/relays-chain.json">relays-chain.json</a> (<a href="/.well-known/relays-chain.json.sig">.sig</a>) ·
+    <a href="/registry/policy/">Admission Policy</a>
+  </p>
+</div>
+
+<div class="walkthrough">
+  <div class="wt-h">
+    <strong>Dual-Signature Verification Guarantee</strong>
+    <span class="muted">Operator ristretto255 Schnorr + Official Ed25519 Cold Key</span>
+  </div>
+  <p class="help-p">
+    Every entry below carries a verified 22-bit SHA3-256 Genesis PoW <code>microlog</code> and an operator self-signature, and the aggregate catalog is signed offline by <code>$official_fp</code>. Each epoch commits to <code>prev_registry_hash</code> (<code>$prev_registry_hash</code> &rarr; head <code>$registry_hash</code>) in an append-only static transparency hash chain, enabling gossip-verifiable split-view equivocation detection alongside live handshake key-binding.
+  </p>
+</div>
+
+<h2 class="sec-h" id="active-relays"><span>Active Registered Seed &amp; Community Relays</span></h2>
+<table class="kv">
+  <thead>
+    <tr>
+      <th>Relay ID &amp; Tier</th>
+      <th>Region &amp; Operator</th>
+      <th>Endpoints &amp; Capabilities</th>
+    </tr>
+  </thead>
+  <tbody>
+$relay_rows
+  </tbody>
+</table>
+
+<h2 class="sec-h" id="revoked-relays"><span>Revoked &amp; Delisted Relays</span></h2>
+<table class="kv">
+  <thead>
+    <tr>
+      <th>Relay ID</th>
+      <th>Revoked At (UTC)</th>
+      <th>Reason</th>
+    </tr>
+  </thead>
+  <tbody>
+$revoked_rows
+  </tbody>
+</table>

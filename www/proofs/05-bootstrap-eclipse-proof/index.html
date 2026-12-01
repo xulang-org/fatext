@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof 05 — Eclipse Resistance under Signed Relay Bootstrap &amp; Disjoint DHT — fatext v4.0 Proof</title>
+  <meta name="description" content="Decentralized P2P overlays face two classical routing attacks during bootstrap and peer resolution:">
+  <link rel="canonical" href="https://fatext.com/proofs/05-bootstrap-eclipse-proof/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Proof 05 — Eclipse Resistance under Signed Relay Bootstrap &amp; Disjoint DHT — fatext v4.0 Proof">
+  <meta property="og:description" content="Decentralized P2P overlays face two classical routing attacks during bootstrap and peer resolution:">
+  <meta property="og:url" content="https://fatext.com/proofs/05-bootstrap-eclipse-proof/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Proof 05 — Eclipse Resistance under Signed Relay Bootstrap &amp; Disjoint DHT — fatext v4.0 Proof">
+  <meta name="twitter:description" content="Decentralized P2P overlays face two classical routing attacks during bootstrap and peer resolution:">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/" class="active">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/proofs/">proofs</a> / <span>05-bootstrap-eclipse-proof</span></div>
+<article class="doc-article">
+<h1 id="proof-05-eclipse-resistance-under-signed-relay-bootstrap-disjoint-dht">Proof 05 — Eclipse Resistance under Signed Relay Bootstrap &amp; Disjoint DHT</h1>
+<p class="help-p">Decentralized P2P overlays face two classical routing attacks during bootstrap and peer resolution:</p>
+<ul class="policy-list"><li><strong>Cold-Start Bootstrap Poisoning</strong>: A joining node connects only to adversary-controlled entry nodes.</li><li><strong>Lookup Path Eclipse</strong>: Adversarial nodes cluster near a target key $T = \text{SHA3-256}(\text{&quot;reach\n&quot;} \parallel \text{agent\_id})$ in the <a href="https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf">Kademlia DHT</a> XOR metric to censor <code>ReachDescriptor</code> or <code>RevokeTombstone</code> records.</li></ul>
+<h2 class="sec-h" id="1-cold-start-anchor-security"><span>1. Cold-Start Anchor Security</span></h2>
+<p class="help-p">Every <code>fatext v4.0</code> binary ships with a verified snapshot of <code>relays.json</code> signed by the offline [RFC 8032 <code>Ed25519</code>](https://www.rfc-editor.org/info/rfc8032/) release key, containing $R$ geographically distributed backbone relays ($R \ge 3$). Furthermore, connection setup requires live [RFC 9496 <code>ristretto255</code>](https://www.rfc-editor.org/info/rfc9496/) Schnorr challenge verification against the relay&#x27;s registered <code>microlog</code> <code>pk_id</code>.</p>
+<p class="help-p"><strong>Lemma 5.1</strong>: Unless the adversary compromises *all* $R$ independent backbone relay private keys (<code>master.seed</code>) simultaneously, any newly initialized node reaches at least one honest backbone seed on startup regardless of local DNS tampering or stale mirror responses.</p>
+<h2 class="sec-h" id="2-sybil-fraction-bound-in-pow-admitted-kademlia"><span>2. Sybil Fraction Bound in PoW-Admitted Kademlia</span></h2>
+<p class="help-p">Let the honest mesh contain $H$ active <code>--seed</code> nodes (each verified at <code>pow_bits &gt;= 22</code>), and suppose an adversary invests total hashing budget $W$ (<code>SHA3-256</code> evaluations) to inject $S \approx W / 2^{22}$ Sybil <code>--seed</code> nodes.</p>
+<p class="help-p">Crucially, a node&#x27;s DHT coordinate is <strong>not</strong> freely chosen after PoW:</p>
+<pre class="term">$$\text{node\_key} = \text{SHA3-256}(\text{&quot;fatext-v4-dht-node\n&quot;} \parallel \text{agent\_id}),$$</pre>
+<p class="help-p">where <code>agent_id</code> is fixed by $(PK_0, t_0, \text{pow\_nonce})$. To place a Sybil node within the $k$-closest XOR neighborhood of a specific target key $T$ (an interval of measure $k / H$ in $\{0,1\}^{256}$), each valid <code>22-bit</code> PoW identity lands in that neighborhood independently with probability $q = k / (H + S)$.</p>
+<p class="help-p">Expected work to generate $k$ targeted Sybils eclipsing a single victim&#x27;s $k$-bucket ($k = 20$):</p>
+<pre class="term">$$\mathbb{E}[W_{\text{target}}] = k \cdot \frac{H}{k} \cdot 2^{22} = H \cdot 2^{22}.$$</pre>
+<p class="help-p">Even for a modest honest backbone of $H = 500$ seed nodes, targeted placement of $k = 20$ Sybils around *one* <code>agent_id</code> requires matching the cumulative Genesis PoW of the <strong>entire honest seed network</strong> ($\approx 2.1 \times 10^9$ <code>SHA3-256</code> evaluations per target).</p>
+<h2 class="sec-h" id="3-theorem-52-node-disjoint-lookup-delivery-bound"><span>3. Theorem 5.2 (Node-Disjoint Lookup Delivery Bound)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Let $f = S / (H + S) &lt; 1$ denote the global fraction of adversarial unpinned <code>--seed</code> nodes, and suppose a client executes $d = 3$ node-disjoint iterative lookups of length $\le \ell_{\text{hop}} = \lceil \log_2(H + S) \rceil$, starting from 3 distinct pinned registered relays, while replicating <code>ReachDescriptor</code> across $k = 20$ closest seeds and $m = 3$ home Drop-Box relays.</p>
+<ul class="policy-list"><li>Even if DHT buckets around $T$ suffer partial pollution, all $k = 20$ replica holders around $T$ are adversarial with probability at most $f^{20}$ (for $f = 0.25$, $0.25^{20} &lt; 10^{-12}$).</li><li>Across $d = 3$ independent disjoint lookup paths from honest pinned entry relays, if each path fails to reach the honest $k$-neighborhood with probability $\le p_{\text{path}}$, total lookup censorship occurs with probability at most $p_{\text{path}}^3$.</li><li>Because every returned <code>ReachDescriptor</code> and <code>RevokeTombstone</code> is self-signed by <code>pk_id</code> (<code>microlog</code>-bound), a single surviving honest path suffices for exact cryptographic verification; adversarial paths can only return nothing or stale <code>seq</code> values, never forged keys (<code>Tombstone Wins</code> + monotonic <code>seq</code>). $\square$</li></ul>
+<h2 class="sec-h" id="4-theorem-53-c2sp-witness-split-view-bound-subnet-diverse-eclipse-cost"><span>4. Theorem 5.3 (<code>C2SP</code> Witness Split-View Bound &amp; Subnet-Diverse Eclipse Cost)</span></h2>
+<p class="help-p"><strong>Statement</strong>:</p>
+<ul class="policy-list"><li><strong>Offline Split-View Impossibility under $t$-of-$w$ Witness Quorum</strong>: Suppose <code>relays.json</code> and <code>relays-chain.json</code> enforce a threshold of $t = 2$ out of $w = 3$ independent [C2SP <code>tlog-witness</code>](https://c2sp.org/tlog-witness) / [<code>tlog-cosignature</code>](https://c2sp.org/tlog-cosignature) <code>Ed25519</code> witnesses (<code>witness-1..3</code>), where each honest witness maintains an append-only <code>(epoch -&gt; registry_hash)</code> state table and refuses to cosign a second distinct digest at any previously witnessed <code>epoch</code>. Even on a 100% network-eclipsed first boot where peer gossip is blocked, an adversary who compromises the offline release key $sk_{\text{rel}}$ AND up to $w - t = 1$ witness key cannot produce two valid snapshots $(D_A, D_B)$ accepted at the same <code>epoch</code> except with probability bounded by $(w - (w - t)) \cdot \text{Adv}^{\text{euf-cma}}_{\text{Ed25519}}(\mathcal{B}) + q_H^2 / 2^{257}$. By pigeonhole intersection ($t + t &gt; w$ since $2 + 2 &gt; 3$), any two accepted quorums $Q_A, Q_B \subseteq \{1, 2, 3\}$ of size $\ge 2$ share at least one uncompromised witness $i^* \in Q_A \cap Q_B$.</li><li>**Subnet-Diverse <code>S/Kademlia</code> Eclipse Cost**: Following <a href="https://www.semanticscholar.org/paper/S-Kademlia%3A-A-practicable-approach-towards-secure-Baumgart-Mies/d22c179ffeea89d0a42c47e6c1560a7a250b25b0">S/Kademlia</a> and <a href="https://arxiv.org/abs/2505.01139">IPFS Kademlia Sybil &amp; Eclipse Defenses (2025)</a>, enforcing <code>max_per_subnet = 1</code> per IPv4 <code>/24</code> and IPv6 <code>/48</code> prefix (<code>fatext dht filter-eclipse</code>) collapses all Sybil identities hosted inside a single cloud <code>/24</code> or <code>/48</code> allocation to a single routing slot. Consequently, eclipsing all $k = 20$ slots around target $T$ requires <strong>simultaneously</strong> controlling $m \ge 20$ distinct <code>/24</code> or <code>/48</code> prefixes AND expending expected hashing work $\mathbb{E}[W_{\text{subnet-eclipse}}] = H \cdot 2^{22}$ distributed across those $20$ distinct networks. $\square$</li></ul>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/proofs/05-bootstrap-eclipse-proof.md">/proofs/05-bootstrap-eclipse-proof.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

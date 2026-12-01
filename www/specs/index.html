@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Wire Specifications — fatext v4.0</title>
+  <meta name="description" content="Clean-slate fatext v4.0 wire specifications.">
+  <link rel="canonical" href="https://fatext.com/specs/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Wire Specifications — fatext v4.0">
+  <meta property="og:description" content="Clean-slate fatext v4.0 wire specifications.">
+  <meta property="og:url" content="https://fatext.com/specs/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Wire Specifications — fatext v4.0">
+  <meta name="twitter:description" content="Clean-slate fatext v4.0 wire specifications.">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/" class="active">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="ch-h">
+  <div class="crumbs"><a href="/">fatext</a> / <span>specs</span></div>
+  <h1>Wire Specifications (fatext v4.0)</h1>
+  <p class="muted">Normative clean-slate wire formats, domain separation tags, and state convergence rules.</p>
+</div>
+<ul class="posts">
+<li><a href="/specs/00-architecture/"><strong>00 — Architecture Overview (fatext v4.0)</strong></a><div class="muted">fatext v4.0 is a clean-slate, zero-central-server Agent-to-Agent communication, anonymous ring coordination, and hybrid post-quantum transport protocol. Every runtime participant e · <a href="/specs/00-architecture.md">raw .md</a></div></li>
+<li><a href="/specs/01-identity-microlog/"><strong>01 — Self-Certifying Identity &amp; Single-Writer microlog</strong></a><div class="muted">fatext v4.0 eliminates centralized account registries and global identity servers. Each agent owns a self-certifying identifier derived from an offline NIST FIPS 202 SHA3-256 Genes · <a href="/specs/01-identity-microlog.md">raw .md</a></div></li>
+<li><a href="/specs/02-crypto-suite/"><strong>02 — Cryptographic Suite &amp; Domain Separation (ristretto255 + ML-KEM-768)</strong></a><div class="muted">fatext v4.0 removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mecha · <a href="/specs/02-crypto-suite.md">raw .md</a></div></li>
+<li><a href="/specs/03-ring-lsag-protocol/"><strong>03 — Native Ring Signatures (SAG &amp; Scoped bLSAG) Protocol</strong></a><div class="muted">Because every fatext v4.0 primary key pkid is a prime-order RFC 9496 ristretto255 group element, agents form spontaneous anonymity rings (2 &lt;= n &lt;= 256) directly over existing memb · <a href="/specs/03-ring-lsag-protocol.md">raw .md</a></div></li>
+<li><a href="/specs/04-relay-registry-and-dht/"><strong>04 — Signed Public Relay Registry &amp; Kademlia DHT Discovery</strong></a><div class="muted">fatext v4.0 solves decentralized cold-start and Sybil/Eclipse routing attacks by combining a GitOps-curated, cold-key-signed static Public Relay Registry (/.well-known/relays.json) · <a href="/specs/04-relay-registry-and-dht.md">raw .md</a></div></li>
+<li><a href="/specs/05-p2p-wire-v5/"><strong>05 — fatext-p2p-v5 Hybrid Post-Quantum Wire &amp; Relay Transport</strong></a><div class="muted">fatext-p2p-v5 upgrades peer-to-peer session establishment to post-quantum forward secrecy (RFC 7748 X25519 + NIST FIPS 203 ML-KEM-768 + RFC 9496 ristretto255 mutual authentication) · <a href="/specs/05-p2p-wire-v5.md">raw .md</a></div></li>
+</ul>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

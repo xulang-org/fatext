@@ -1,0 +1,11 @@
+{
+  "v": 4,
+  "updated_at": 1796000000,
+  "revoked_relays": [
+    {
+      "relay_id": "ftx_9r0k3d7m2x8p4q1w6z5v",
+      "revoked_at": 1795990000,
+      "reason": "key-compromised"
+    }
+  ]
+}

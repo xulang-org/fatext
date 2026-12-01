@@ -361,6 +361,16 @@ main form + p { margin-top: 14px; font-size: 13px; color: var(--muted); }
   font-weight: 700;
 }
 .onboard-h .copy-btn { margin-left: auto; }
+.onboard-more-body .onboard-h { margin-top: 10px; }
+.sr-copy {
+  position: fixed;
+  top: 0;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
 .term-wrap { position: relative; margin-top: 14px; }
 .term-wrap > .term { margin-top: 0; padding-right: 76px; }
 .term-copy { position: absolute; top: 10px; right: 10px; }

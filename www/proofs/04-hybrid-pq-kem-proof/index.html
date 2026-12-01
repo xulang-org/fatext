@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof 04 — Dual-Assumption IND-CCA2 Proof for X25519 + ML-KEM-768 — fatext v4.0 Proof</title>
+  <meta name="description" content="crypto/kem combines NIST FIPS 203 ML-KEM-768 over $Rq = \mathbb{Z}{3329}[X]/(X^{256}+1)$ with RFC 7748 X25519 via the X-Wing-style combiner:">
+  <link rel="canonical" href="https://fatext.com/proofs/04-hybrid-pq-kem-proof/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Proof 04 — Dual-Assumption IND-CCA2 Proof for X25519 + ML-KEM-768 — fatext v4.0 Proof">
+  <meta property="og:description" content="crypto/kem combines NIST FIPS 203 ML-KEM-768 over $Rq = \mathbb{Z}{3329}[X]/(X^{256}+1)$ with RFC 7748 X25519 via the X-Wing-style combiner:">
+  <meta property="og:url" content="https://fatext.com/proofs/04-hybrid-pq-kem-proof/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Proof 04 — Dual-Assumption IND-CCA2 Proof for X25519 + ML-KEM-768 — fatext v4.0 Proof">
+  <meta name="twitter:description" content="crypto/kem combines NIST FIPS 203 ML-KEM-768 over $Rq = \mathbb{Z}{3329}[X]/(X^{256}+1)$ with RFC 7748 X25519 via the X-Wing-style combiner:">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/" class="active">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/proofs/">proofs</a> / <span>04-hybrid-pq-kem-proof</span></div>
+<article class="doc-article">
+<h1 id="proof-04-dual-assumption-ind-cca2-proof-for-x25519-ml-kem-768">Proof 04 — Dual-Assumption IND-CCA2 Proof for <code>X25519 + ML-KEM-768</code></h1>
+<p class="help-p"><code>crypto/kem</code> combines [NIST FIPS 203 <code>ML-KEM-768</code>](https://csrc.nist.gov/pubs/fips/203/final) over $R_q = \mathbb{Z}_{3329}[X]/(X^{256}+1)$ with [RFC 7748 <code>X25519</code>](https://www.rfc-editor.org/info/rfc7748/) via the X-Wing-style combiner:</p>
+<pre class="term">$$K = H(\text{DST} \parallel K_{\text{ml}} \parallel K_{\text{x}} \parallel CT_{\text{x}} \parallel PK_{\text{x}})$$</pre>
+<p class="help-p">where $H = \text{SHA3-256}$ (<a href="https://csrc.nist.gov/pubs/fips/202/final">NIST FIPS 202</a>) and $\text{DST} = \text{&quot;xu-hybrid-kem-x25519-mlkem768-v1&quot;}$.</p>
+<h2 class="sec-h" id="1-why-ciphertext-context-binding-matters"><span>1. Why Ciphertext Context Binding Matters</span></h2>
+<p class="help-p">In a naive XOR combiner $K = K_{\text{ml}} \oplus K_{\text{x}}$, if <code>ML-KEM-768</code> were broken while <code>X25519</code> remained secure, an active CCA2 adversary could mutate $CT_{\text{ml}} \to CT&#x27;_{\text{ml}}$ on a challenge ciphertext $(CT^*_{\text{ml}}, CT^*_{\text{x}})$, query the decapsulation oracle on $(CT&#x27;_{\text{ml}}, CT^*_{\text{x}})$, recover $K&#x27;_{\text{ml}} \oplus K^*_{\text{x}}$, compute $K&#x27;_{\text{ml}}$ using its break of ML-KEM, and extract $K^*_{\text{x}}$!</p>
+<p class="help-p">By hashing $CT_{\text{x}} \parallel PK_{\text{x}}$ directly inside $H$, and relying on FIPS 203&#x27;s built-in Fujisaki-Okamoto implicit rejection (which already binds $H(EK_{\text{ml}})$ and $CT_{\text{ml}}$ into $K_{\text{ml}}$), any mutation to either half produces a domain-distinct hash input.</p>
+<h2 class="sec-h" id="2-theorem-41-hybrid-ind-cca2-security"><span>2. Theorem 4.1 (Hybrid IND-CCA2 Security)</span></h2>
+<p class="help-p"><strong>Statement</strong>: Modeling $H = \text{SHA3-256}$ as a random oracle, the hybrid KEM $\Pi_{\text{hyb}}$ is IND-CCA2 secure if <strong>either</strong>:</p>
+<ul class="policy-list"><li><code>ML-KEM-768</code> is IND-CCA2 secure (under Module-LWE / Module-SIS against quantum adversaries), <strong>or</strong></li><li><code>X25519</code> satisfies the Gap-CDH assumption ($H$ acts as the strong DH oracle).</li></ul>
+<p class="help-p">Specifically, for any adversary $\mathcal{A}$ making $q_D$ decapsulation queries and $q_H$ random oracle queries:</p>
+<pre class="term">$$\text{Adv}^{\text{ind-cca2}}_{\Pi_{\text{hyb}}}(\mathcal{A}) \le \min\left( \text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_1),\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_2) + \frac{q_D}{2^{252}} \right).$$</pre>
+<h2 class="sec-h" id="3-proof-of-both-branches"><span>3. Proof of Both Branches</span></h2>
+<h3 id="branch-a-ml-kem-768-holds-classical-x25519-broken-by-crqc">Branch A: <code>ML-KEM-768</code> Holds (Classical <code>X25519</code> Broken by CRQC)</h3>
+<p class="help-p">Reduction $\mathcal{B}_1$ receives challenge $(EK_{\text{ml}}, CT^*_{\text{ml}}, K^*_{\text{ml}, b})$, generates its own <code>X25519</code> keypair $(sk_{\text{x}}, PK_{\text{x}})$ and challenge $(CT^*_{\text{x}}, K^*_{\text{x}})$, and forwards $(EK_{\text{ml}} \parallel PK_{\text{x}}, CT^*_{\text{ml}} \parallel CT^*_{\text{x}})$ with challenge key $K^*_0 = H(\text{DST} \parallel K^*_{\text{ml}, b} \parallel K^*_{\text{x}} \parallel CT^*_{\text{x}} \parallel PK_{\text{x}})$ (when $b=0$, real; when $b=1$, $K^*_{\text{ml},1}$ is uniform and independent of $CT^*_{\text{ml}}$, so $K^*_0$ is uniform unless $\mathcal{A}$ queries $K^*_{\text{ml},1}$ to $H$). For any decapsulation query $(CT_{\text{ml}}, CT_{\text{x}}) \ne (CT^*_{\text{ml}}, CT^*_{\text{x}})$:</p>
+<ul class="policy-list"><li>If $CT_{\text{ml}} \ne CT^*_{\text{ml}}$, $\mathcal{B}_1$ queries the <code>ML-KEM-768</code> decapsulation oracle on $CT_{\text{ml}}$, computes $K_{\text{x}} = \text{X25519}(sk_{\text{x}}, CT_{\text{x}})$ using its own $sk_{\text{x}}$, and returns $H(\dots)$.</li><li>If $CT_{\text{ml}} = CT^*_{\text{ml}}$, then necessarily $CT_{\text{x}} \ne CT^*_{\text{x}}$! Because $CT_{\text{x}}$ is hashed explicitly inside $H(\text{DST} \parallel \dots \parallel CT_{\text{x}} \parallel PK_{\text{x}})$, $\mathcal{B}_1$ maintains a consistent random oracle table keyed on $(CT_{\text{ml}}, K_{\text{x}}, CT_{\text{x}}, PK_{\text{x}})$ without ever needing $K^*_{\text{ml}, 0}$, returning a fresh consistent output unrelated to the challenge key!</li></ul>
+<h3 id="branch-b-x25519-gap-cdh-holds-ml-kem-768-broken">Branch B: <code>X25519</code> Gap-CDH Holds (<code>ML-KEM-768</code> Broken)</h3>
+<p class="help-p">Reduction $\mathcal{B}_2$ embeds Gap-CDH challenge $(U = [a]G, V = [b]G)$ as $PK_{\text{x}} = U$ and $CT^*_{\text{x}} = V$, while generating its own honest <code>ML-KEM-768</code> keypair $(dk_{\text{ml}}, EK_{\text{ml}})$. Using the Gap-DH decision oracle $\text{DDH}(U, CT_{\text{x}}, Z)$ across $\mathcal{A}$&#x27;s random oracle queries $(\dots, K_{\text{x}}, CT_{\text{x}}, U)$, $\mathcal{B}_2$ consistently answers all decapsulation queries $(CT_{\text{ml}}, CT_{\text{x}})$ (note that if $CT_{\text{x}} = CT^*_{\text{x}}$, then $CT_{\text{ml}} \ne CT^*_{\text{ml}}$, and FIPS 203 deterministic re-encryption / implicit rejection yields $K_{\text{ml}} \ne K^*_{\text{ml}}$ except with negligible collision probability $\le 2^{-252}$). Any query on $K^*_{\text{x}} = \text{CDH}(U, V)$ solves Gap-CDH directly. $\square$</p>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/proofs/04-hybrid-pq-kem-proof.md">/proofs/04-hybrid-pq-kem-proof.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Public Relay Registry Admission &amp; Lifecycle Policy (fatext v4.0) — fatext v4.0</title>
+  <meta name="description" content="/.well-known/relays.json is an offline-signed static catalog of public fatext daemon --seed nodes. Registered relays assist cold-start peer discovery, store 7-day ciphertext-only D">
+  <link rel="canonical" href="https://fatext.com/registry/policy/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Public Relay Registry Admission &amp; Lifecycle Policy (fatext v4.0) — fatext v4.0">
+  <meta property="og:description" content="/.well-known/relays.json is an offline-signed static catalog of public fatext daemon --seed nodes. Registered relays assist cold-start peer discovery, store 7-day ciphertext-only D">
+  <meta property="og:url" content="https://fatext.com/registry/policy/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Public Relay Registry Admission &amp; Lifecycle Policy (fatext v4.0) — fatext v4.0">
+  <meta name="twitter:description" content="/.well-known/relays.json is an offline-signed static catalog of public fatext daemon --seed nodes. Registered relays assist cold-start peer discovery, store 7-day ciphertext-only D">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/" class="active">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/relays/">relays</a> / <span>policy</span></div>
+<article class="doc-article">
+<h1 id="public-relay-registry-admission-lifecycle-policy-fatext-v40">Public Relay Registry Admission &amp; Lifecycle Policy (fatext v4.0)</h1>
+<p class="help-p"><code>/.well-known/relays.json</code> is an offline-signed static catalog of public <code>fatext daemon --seed</code> nodes. Registered relays assist cold-start peer discovery, store 7-day ciphertext-only Drop-Box envelopes, and forward encrypted P2P frames across symmetric NATs.</p>
+<h2 class="sec-h" id="1-technical-admission-criteria"><span>1. Technical Admission Criteria</span></h2>
+<ul class="policy-list"><li>**Self-Certifying Genesis (<code>pow_bits &gt;= 22</code>)**: Each relay initializes a dedicated <code>ftx_</code> identity and exports a self-signed operator manifest (<code>fatext relay manifest</code>).</li><li><strong>Bounded Ciphertext Retention</strong>: Relays retain opaque Drop-Box ciphertexts for at most <code>604800</code> seconds (7 days) and delete acknowledged items immediately upon signed <code>ACK</code>.</li><li><strong>PoW-Verified Ring Pool &amp; Scoped Quota</strong>: Relays advertising <code>dropbox</code> or <code>ws_relay</code> publish a canonical PoW-verified decoy pool (<code>/v4/ring-pool</code>) and verify <a href="https://eprint.iacr.org/2004/027.pdf">Scoped bLSAG</a> ring signatures (<code>ring_quota_per_window &gt;= 10</code>) solely over verified PoW identities (<code>403 ERR_UNVERIFIED_RING_MEMBER</code> on fake zero-PoW decoys), in addition to [RFC 9496 <code>ristretto255</code>](https://www.rfc-editor.org/info/rfc9496/) Schnorr signatures and <code>/v4/onion</code> 2-hop forwarding.</li><li><strong>Live Handshake Key Binding &amp; QAD Reflection</strong>: Endpoints respond to <code>/v4/status</code> challenges with a live <code>ristretto255</code> Schnorr proof matching <code>microlog</code> <code>pk_id</code>, their current <code>registry_head</code>, and the caller&#x27;s NAT-mapped <code>observed_addr</code>.</li></ul>
+<h2 class="sec-h" id="2-gitops-submission-steps"><span>2. GitOps Submission Steps</span></h2>
+<ul class="policy-list"><li>Export a signed manifest JSON file under <code>registry/relays/&lt;relay_id&gt;.json</code> using <code>fatext relay manifest</code>.</li><li>Open a Pull Request to <code>xulang-org/fatext</code>.</li><li>Automated verification (<code>python3 scripts/verify_relay_registry.py</code>) checks Genesis PoW, <code>microlog</code> continuity, <code>operator_sig</code>, [NIST FIPS 203 <code>ML-KEM-768</code>](https://csrc.nist.gov/pubs/fips/203/final) + <code>X25519</code> key sizes, and <code>registry/revoked.json</code> status.</li><li>Maintainers append the previous head to <code>registry/chain_history.json</code>, increment <code>registry_epoch</code>, collect at least <code>2-of-3</code> independent [C2SP <code>tlog-cosignature</code>](https://c2sp.org/tlog-cosignature) witness signatures (<code>registry/witnesses.json</code>), and sign <code>relays.json</code> + <code>relays-chain.json</code> offline (<code>prev_registry_hash</code> transparency chain).</li></ul>
+<h2 class="sec-h" id="3-revocation-retirement-registryrevokedjson"><span>3. Revocation &amp; Retirement (<code>registry/revoked.json</code>)</span></h2>
+<p class="help-p">Relays are moved to <code>registry/revoked.json</code> upon operator retirement (<code>operator-retired</code>), key revocation notice (<code>key-compromised</code>), or sustained availability failure (<code>sla-violation</code>).</p>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/registry/policy.md">/registry/policy.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>
