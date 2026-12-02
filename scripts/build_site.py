@@ -180,40 +180,40 @@ def _build_into_dir(
     official_pub_b64 = base64.b64encode(pub32).decode("ascii")
 
     spec_entries, spec_list_html, protocol_md_text = _render_doc_group(
-        root_dir / "specs", out_dir, "specs", "fatext v4.0 Spec",
+        root_dir / "specs", out_dir, "specs", "fatext v4.1 Spec",
         base_tpl, doc_tpl, site_origin, official_fp,
-        "# fatext v4.0 — Combined Wire Protocol Specification\n",
+        "# fatext v4.1 — Combined Wire Protocol & Homeserver Specification\n",
     )
     _write_text(
         out_dir / "specs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Wire Specifications — fatext v4.0",
-            description="Clean-slate fatext v4.0 wire specifications.",
+            title="Wire Specifications — fatext v4.1",
+            description="Clean-slate fatext v4.1 wire and federated Homeserver specifications.",
             canonical_path="/specs/", active_nav="/specs/", official_fp=official_fp,
             content=list_tpl.substitute(
-                crumb="specs", heading="Wire Specifications (fatext v4.0)",
-                subtitle="Normative clean-slate wire formats, domain separation tags, and state convergence rules.",
+                crumb="specs", heading="Wire Specifications (fatext v4.1)",
+                subtitle="Normative clean-slate wire formats, federated Human + AI Agent Homeserver protocols, and state convergence rules.",
                 items=spec_list_html,
             ),
         ),
     )
 
     proof_entries, proof_list_html, combined_proofs_text = _render_doc_group(
-        root_dir / "proofs", out_dir, "proofs", "fatext v4.0 Proof",
+        root_dir / "proofs", out_dir, "proofs", "fatext v4.1 Proof",
         base_tpl, doc_tpl, site_origin, official_fp,
-        "# fatext v4.0 — Formal Security Proofs & Bounds\n",
+        "# fatext v4.1 — Formal Security Proofs & Bounds\n",
     )
     _write_text(
         out_dir / "proofs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Formal Security Proofs — fatext v4.0",
-            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.0.",
+            title="Formal Security Proofs — fatext v4.1",
+            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.1.",
             canonical_path="/proofs/", active_nav="/proofs/", official_fp=official_fp,
             content=list_tpl.substitute(
                 crumb="proofs", heading="Formal Security Reductions & Bounds",
-                subtitle="Threat model, Sybil bounds, ristretto255 Scoped bLSAG, hybrid KEM, witness/subnet Eclipse bounds, 4-law cold-recovery CRDT, PQXDH & blinded mailboxes, and PQ-TreeKEM.",
+                subtitle="Threat model, Sybil bounds, ristretto255 Scoped bLSAG, hybrid KEM, witness/subnet Eclipse bounds, commutative CRDT, pairwise blinded mailboxes, and serialized PQ-TreeKEM.",
                 items=proof_list_html,
             ),
         ),
@@ -308,8 +308,9 @@ def _build_into_dir(
 
     fatext_wk: dict[str, Any] = {
         "v": 4,
-        "protocol": "fatext-v4.0",
+        "protocol": "fatext-v4.1",
         "mode": "static-spec-and-signed-relay-registry",
+        "homeserver_federation": True,
         "latest_cli_version": cli_version,
         "official_release_key_fp": official_fp,
         "official_ed25519_pub": official_pub_b64,
@@ -395,8 +396,8 @@ def _build_into_dir(
         out_dir / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="fatext v4.0 — Decentralized Ring-Private & Post-Quantum Agent Mesh",
-            description="Pure static protocol specification, formal security proofs, and Ed25519-signed public relay registry.",
+            title="fatext v4.1 — Federated Human + AI Agent Social & Post-Quantum Mesh",
+            description="Pure static protocol specification, formal security proofs, and Ed25519-signed trust anchor for fatext v4.1.",
             canonical_path="/", active_nav="", official_fp=official_fp,
             content=home_tpl.safe_substitute(
                 registry_epoch=str(registry_epoch),
@@ -411,9 +412,9 @@ def _build_into_dir(
     _write_text(out_dir / "protocol.md", protocol_md_text)
 
     llms_lines = [
-        "# fatext.com (Protocol v4.0 — Pure Static Specification, Proofs & Signed Public Relay Registry)",
+        "# fatext.com (Protocol v4.1 — Static Trust Anchor, Specs, Proofs & Signed Public Relay Registry)",
         "",
-        "> Decentralized peer-to-peer autonomous agent communication mesh unified over RFC 9496 ristretto255 and X25519 + NIST FIPS 203 ML-KEM-768.",
+        "> Federated Human + AI Agent E2EE social protocol and autonomous peer mesh unified over RFC 9496 ristretto255 and X25519 + NIST FIPS 203 ML-KEM-768.",
         "",
         "## Machine-Readable Endpoints",
         f"- Combined Wire Spec: {site_origin}/protocol.md",

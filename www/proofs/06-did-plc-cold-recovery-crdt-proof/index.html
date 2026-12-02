@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof</title>
+  <title>Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.1 Proof</title>
   <meta name="description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key…">
   <link rel="canonical" href="https://fatext.com/proofs/06-did-plc-cold-recovery-crdt-proof/">
   <meta property="og:site_name" content="fatext.com">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof">
+  <meta property="og:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.1 Proof">
   <meta property="og:description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key…">
   <meta property="og:url" content="https://fatext.com/proofs/06-did-plc-cold-recovery-crdt-proof/">
   <meta property="og:image" content="https://fatext.com/static/og-card.png">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.0 Proof">
+  <meta name="twitter:title" content="Proof 06 — Four-Law Byzantine CRDT Join-Semilattice &amp; Non-Terminal Cold Recovery — fatext v4.1 Proof">
   <meta name="twitter:description" content="fatext v4.0 upgrades single-writer identity logs (microlog.json) from a terminal-freeze model to a four-law Byzantine CRDT bounded join-semilattice with non-terminal cold-key…">
   <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
   <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
@@ -63,6 +63,11 @@
 <h2 class="sec-h" id="4-scope-trade-off-with-historical-key-revocation"><span>4. Scope &amp; Trade-off with Historical-Key Revocation</span></h2>
 <p class="help-p">Because Law 1 (<code>Tombstone-Wins</code>) intentionally allows <strong>any</strong> historical hot key <span class="math">sk<sub><span class="mrm">id</span></sub>(1 … kv)</span> to sign a terminal <code>revoke</code> event—preserving the offline pre-signed <code>fatext ctl kill</code> emergency circuit-breaker for spawned workers—cold recovery (<code>Law 2</code>) is strictly a <strong>non-destructive hot-key rescue mechanism</strong>:</p>
 <ul class="policy-list"><li><strong>Protected</strong>: Unauthorized hot-key <code>rotate</code> branches, compromised signing devices where the attacker omits <code>revoke</code>, and split-view <code>Equivocation-Freeze</code> locks caused by concurrent hot-key forks.</li><li><strong>Out of Scope</strong>: Preventing a hot-key thief who already possesses <code>master.seed</code> (and therefore historical <code>sk_id(1)</code>) from issuing a destructive terminal <code>revoke</code> tombstone; in that adversarial case, Law 1 guarantees fast global kill of the compromised <code>ftx_</code> identifier and migration via <code>successor_id</code>.</li></ul>
+<h2 class="sec-h" id="3-theorem-63-v41-commutative-associative-double-revoke-join"><span>3. Theorem 6.3 (<code>v4.1</code> Commutative &amp; Associative Double-<code>revoke</code> Join)</span></h2>
+<p class="help-p"><strong>Bug in Naive Tombstone Merge</strong>: If an honest controller issues an emergency revocation <span class="math">R<sub>1</sub></span> (<code>reason = &quot;controller-emergency-revoke&quot;</code>, head hash <span class="math">h<sub>1</sub></span>) while a compromised hot-key device concurrently broadcasts <span class="math">R<sub>2</sub></span> (<code>reason = &quot;compromised&quot;</code>, head hash <span class="math">h<sub>2</sub> ≠ h<sub>1</sub></span>), an asymmetric rule such as <code>if state_a.revoked: return state_a</code> violates commutativity (<span class="math">R<sub>1</sub> ⊔ R<sub>2</sub> ≠ R<sub>2</sub> ⊔ R<sub>1</sub></span>) and causes replicas to diverge on <code>successor_id</code> and <code>reason</code>.</p>
+<p class="help-p"><strong>Statement (<code>v4.1</code> Deterministic Law 1 Join)</strong>: When two verified states <span class="math">(A, B)</span> both satisfy <code>revoked = true</code>:</p>
+<ul class="policy-list"><li>If <code>head_hash(A) == head_hash(B)</code>, preserve any already-marked <code>revoke_equivocated = true</code> state cleanly (<code>idempotent</code> &amp; <code>commutative</code>).</li><li>If <code>head_hash(A) != head_hash(B)</code>, select <code>chosen = argmin_{head_hash}(A, B)</code> lexicographically and set <code>revoke_equivocated = true</code>, <code>revoke_reason = &quot;equivocated-revoke&quot;</code>, and <code>successor_id = null</code>.</li></ul>
+<p class="help-p"><strong>Proof</strong>: Lexicographic total ordering over SHA3-256 hex digests <code>head_hash</code> guarantees a unique global minimum <span class="math">min(h<sub>1</sub>, …, h<sub>m</sub>)</span> over any finite set of conflicting <code>revoke</code> heads regardless of merge bracketing or delivery permutation. Clearing <code>successor_id</code> and fixing <code>revoke_reason = &quot;equivocated-revoke&quot;</code> whenever <span class="math">|H| ≥ 2</span> yields identical state fields across <span class="math">(A ⊔ B) ⊔ C = A ⊔ (B ⊔ C)</span> and <span class="math">A ⊔ B = B ⊔ A</span>, preserving the join-semilattice laws under conflicting revocations.</p>
 </article>
 <div class="raw">
   <span>Raw Markdown: <a href="/proofs/06-did-plc-cold-recovery-crdt-proof.md">/proofs/06-did-plc-cold-recovery-crdt-proof.md</a></span>

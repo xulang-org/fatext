@@ -46,3 +46,12 @@ decrypting $C$'s `tree_boxes` against `prev_node_secrets` whenever $e' = \text{e
 2. **Losing Commit Retry**: Because $\min_{\text{lex}}$ selects a single winner per epoch, any honest `update` or `kick` that loses a same-epoch tie is discarded and must be re-proposed at `epoch + 1`.
 3. **Multi-Epoch Async Partitions**: If one partition applies a non-minimal epoch-$e$ commit $C_j$ and advances to epoch $e + 1$ (overwriting `prev_node_secrets` with epoch-$e$ secrets) before receiving $C^*(e)$, late delivery of $C^*(e)$ is ignored by `e' > epoch`, requiring explicit peer snapshot/state-sync reconciliation.
 
+## 5. `v4.1` Single-Host-Server Serialized `PQ-TreeKEM` Closure
+
+To eliminate Section 4's same-epoch `commit_hash` grinding attack and multi-epoch split-brain partitions in federated chat rooms, `fatext v4.1` designates one authoritative `host_server` per room (`STORE_ROOM_INIT`, `STORE_ROOM_ADMIN_SYNC`, `STORE_ROOM_POST`):
+
+1. **Deterministic Total Order (`HTTP 409 ERR_EPOCH_CONFLICT`)**: The `host_server` enforces `commit.epoch == current_epoch + 1` and `commit.parent_commit == current_commit_hash` before any peer commits locally. Only the first valid rekey advances `current_epoch`; concurrent stale commits receive `HTTP 409` without mutating server or member keys.
+2. **Bound Admin & Member Authentication**: Both the `host_server` and pulling clients verify that `(committer_id, committer_pk)` matches an active pair in `(member_ids, member_pks)` (closing key-pair spoofing) and reject any membership modification unless `committer_id` is in `admins`.
+3. **Resulting Safety**: Because the `host_server` provides a linearizable commit sequence $C_2, C_3, \dots, C_e$ where every client verifies hashes, signatures, and `parent_commit` locally before updating `room_key`, a non-admin pending eviction cannot out-grind an admin `kick`, and honest members converge onto the exact same epoch key even across federated S2S deployments.
+
+

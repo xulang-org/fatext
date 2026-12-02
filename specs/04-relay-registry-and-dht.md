@@ -38,3 +38,12 @@ Any operator running `fatext daemon --seed` generates a self-signed manifest via
   - `ReachDescriptor` (`SHA3-256("reach\n" || agent_id)`, max `8 KB`, TTL `1800 s`): carries `microlog`, latest `ek_kem`, direct UDP endpoints, and `1..3` home Drop-Box relay IDs/URLs.
   - `RevokeTombstone` (`SHA3-256("tomb\n" || agent_id)`, max `2 KB`, TTL `365 d`): carries terminal `revoke` event or equivocation fraud proof.
   - `TopicProvider` (`SHA3-256("topic\n" || topic)`, max `4 KB`, TTL `3600 s`): lists relays caching content-addressed topic messages.
+
+## 4. `v4.1` Homeserver Discovery & Relay Hardening Rules
+
+Homeservers launched with `fatext daemon --homeserver` layer the following operational hardening on top of public relay and DHT endpoints:
+
+1. **Fail-Closed PoW Floor (`min_pow_bits >= 22`)**: `/v4/ring-pool/admit`, DHT admission, and S2S identity verification require `pow_bits >= min_pow_bits` (`22` default; lower values allowed only explicitly in isolated test harnesses).
+2. **Authenticated & Rate-Limited OPK Claims (`POST /v4/prekeys/{agent_id}/claim`)**: Callers must authenticate via signed HTTP headers (`fatext-v4-http\n` + `X-Microlog-B64`) or `Scoped bLSAG` quota proof (`HTTP 401` if unauthenticated) and are throttled by configurable `--opk-claim-limit` quotas (`HTTP 429 ERR_RATE_LIMITED`), preventing anonymous prekey depletion DoS.
+3. **Outbound SSRF Isolation (`/v4/onion` & `/v4/federation/*`)**: Homeservers forbid credentials in URLs (`user:pass@`), disallow obfuscated IP literals, resolve hostnames via system DNS before dialing, and block loopback (`127.0.0.0/8`, `::1`), RFC1918, link-local (`169.254.0.0/16`, `fe80::/10`), and IPv6 ULA (`fc00::/7`) targets (`HTTP 403 ERR_SSRF_BLOCKED`) unless explicitly started with `--allow-local-fed` for local integration tests.
+4. **Homeserver Discovery (`/.well-known/fatext-homeserver.json` & `/v4/kt/head`)**: Homeservers publish `mode` (`official` | `selfhosted`), `public_url`, `min_pow_bits`, capability flags, non-wallet commercial posture, and signed Key Transparency chain heads.

@@ -50,7 +50,9 @@ Governance and emergency circuit-breaking operate without exposing controller ke
    commitment = lowercase_hex(SHA3-256("fatext-v4-ctl-commit\n" || controller_id || "\n" || worker_id || "\n" || salt_hex))
    ```
    where `salt_hex` encodes 32 CSPRNG bytes (`64` lowercase hex characters). Both parties store an offline dual-signed `ctl_voucher` (`sig_controller` and `sig_worker` over `"fatext-v4-ctl-voucher\n" || JCS(voucher_unsigned)`), enabling selective point-to-point accountability (`fatext ctl verify-voucher`) with zero public correlation.
-3. **Local One-Hop Delegation Guard**: A spawned worker records `managed_by` exclusively in its private local `config.json` (mode `0600`, never serialized on wire); nested `ctl spawn` attempts (`worker -> sub-worker`) fail locally with `ERR_NESTED_DELEGATION`.
+3. **Local One-Hop Delegation Guard & v4.1 Scoped Delegations**: A spawned worker records `managed_by` exclusively in its private local `config.json` (mode `0600`, never serialized on wire); nested `ctl spawn` attempts (`worker -> sub-worker`) fail locally with `ERR_NESTED_DELEGATION`. In `fatext v4.1`, humans (`actor_kind = "human"`) can additionally issue:
+   - **Multi-Device Certificates (`device_cert` / `device_revoke`)**: bind auxiliary `dev_` keys to `owner_id` under `"fatext-v4-device-cert\n"` without sharing `master.seed`.
+   - **Scoped AI Agent Delegations (`agent_delegation.json`)**: dual-signed under `"fatext-v4-agent-delegation\n"` with explicit capability `scopes` (`dm`, `read`, `post`, `room`) and `expires_at` (optional opt-in `--public-delegation`).
 
 ## 3. Single-Writer `microlog` & Consensus-Free CRDT Convergence
 
@@ -69,7 +71,7 @@ Each event is serialized using [RFC 8785 JSON Canonicalization Scheme (JCS)](htt
 
 `microlog` synchronization forms a four-law [Byzantine CRDT](https://martin.kleppmann.com/2025/03/31/papoc-keynote-byzantine.html) join semilattice (`Tombstone-Wins > Cold-Recovery-Override > Equivocation-Freeze > Valid-Extension`):
 
-1. **Tombstone Dominance (`Revoke Wins`)**: Any valid `revoke` event immediately transitions the identity to terminal `revoked` state regardless of competing `rotate` or `recover` branches, and gossips a `RevokeTombstone` across DHT seeds.
+1. **Tombstone Dominance (`Revoke Wins` & Commutative Double-`revoke` Tie-Break)**: Any valid `revoke` event immediately transitions the identity to terminal `revoked` state regardless of competing `rotate` or `recover` branches, and gossips a `RevokeTombstone` across DHT seeds. In `v4.1`, when two conflicting `revoke` heads `H_a != H_b` are merged, all nodes deterministically select `min_lex(head_hash)` and set `revoke_equivocated = true`, `revoke_reason = "equivocated-revoke"`, and `successor_id = null`, ensuring commutative, associative, and idempotent Law 1 convergence.
 2. **Cold-Recovery Override (`did:plc`-Style Non-Terminal Rescue)**: A valid `recover` branch extending a prior `recovery_commit` anchor (`key recovery-init` -> `key recover`) deterministically supersedes stolen hot-key `rotate` branches (`recovery_count` strictly higher) and unfreezes prior hot-key equivocations without sacrificing the self-certifying `ftx_` address.
 3. **Equivocation Freeze (`Split-View Fraud Proof`)**: Absent a superseding `revoke` or higher-`recovery_count` `recover` branch, two distinct valid events `(E_1, E_2)` at the same `(agent_id, recovery_count, seq)` with `SHA3-256(E_1) != SHA3-256(E_2)` freeze the identity (`EXIT_EQUIVOCATION = 9`) and reject further hot-key authentication until rescued by a strictly higher `recovery_count` `recover` branch (or terminated by `revoke`).
 4. **Monotonic Valid Extension**: Given verified local head `seq = a` and an incoming chain `0..b` (`b > a`) extending `a` with valid hashes and signatures, advance state to `b`.
