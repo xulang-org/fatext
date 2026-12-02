@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proof 02 — Sybil Cost Lower Bound &amp; 100-Bit Self-Certifying Collision Bound — fatext v4.1 Proof</title>
+  <meta name="description" content="fatext v4.0 binds each root identity ftx_&lt;20-crockford-b32&gt; to a D = 22 leading-zero-bit NIST FIPS 202 SHA3-256 Genesis Proof-of-Work and a domain-separated 100-bit identifier…">
+  <link rel="canonical" href="https://fatext.com/proofs/02-sybil-and-id-collision/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Proof 02 — Sybil Cost Lower Bound &amp; 100-Bit Self-Certifying Collision Bound — fatext v4.1 Proof">
+  <meta property="og:description" content="fatext v4.0 binds each root identity ftx_&lt;20-crockford-b32&gt; to a D = 22 leading-zero-bit NIST FIPS 202 SHA3-256 Genesis Proof-of-Work and a domain-separated 100-bit identifier…">
+  <meta property="og:url" content="https://fatext.com/proofs/02-sybil-and-id-collision/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Proof 02 — Sybil Cost Lower Bound &amp; 100-Bit Self-Certifying Collision Bound — fatext v4.1 Proof">
+  <meta name="twitter:description" content="fatext v4.0 binds each root identity ftx_&lt;20-crockford-b32&gt; to a D = 22 leading-zero-bit NIST FIPS 202 SHA3-256 Genesis Proof-of-Work and a domain-separated 100-bit identifier…">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/" aria-current="page">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="crumbs"><a href="/">fatext</a> / <a href="/proofs/">proofs</a> / <span>02-sybil-and-id-collision</span></div>
+<article class="doc-article">
+<h1 id="proof-02-sybil-cost-lower-bound-100-bit-self-certifying-collision-bound">Proof 02 — Sybil Cost Lower Bound &amp; 100-Bit Self-Certifying Collision Bound</h1>
+<p class="help-p"><code>fatext v4.0</code> binds each root identity <code>ftx_&lt;20-crockford-b32&gt;</code> to a <code>D = 22</code> leading-zero-bit <a href="https://csrc.nist.gov/pubs/fips/202/final">NIST FIPS 202 <code>SHA3-256</code></a> Genesis Proof-of-Work and a domain-separated 100-bit identifier digest.</p>
+<h2 class="sec-h" id="1-sybil-minting-work-lower-bound"><span>1. Sybil Minting Work Lower Bound</span></h2>
+<p class="help-p">Modeling <code>SHA3-256</code> (Keccak-<span class="math">f[1600]</span>, 24 rounds) as a random oracle <span class="math">H: {0,1}<sup>*</sup> → {0,1}<sup>256</sup></span>:</p>
+<ul class="policy-list"><li>Each trial <code>pow_nonce</code> succeeds independently with probability <span class="math">p = 2<sup>-D</sup> = 2<sup>-22</sup></span>.</li><li>To mint <span class="math">M</span> distinct valid Sybil identities, an adversary must evaluate an expected:</li></ul>
+<div class="math-block">E[Q] = M · 2<sup>22</sup> ≈ 4.194 × 10<sup>6</sup> · M &emsp; <span class="mrm">Keccak-</span>f[1600]<span class="mrm"> compressions.</span></div>
+<ul class="policy-list"><li>By the Chernoff bound on negative binomial trials, the probability that an adversary mints <span class="math">M</span> valid identities using fewer than <span class="math"><span class="mfrac"><span class="mnum">1</span><span class="mden">2</span></span> M · 2<sup>22</sup></span> oracle queries is at most:</li></ul>
+<div class="math-block">Pr[<span class="mrm">Successes</span> ≥ M  |  Q = <span class="mfrac"><span class="mnum">1</span><span class="mden">2</span></span> M 2<sup>22</sup>] ≤ exp(-<span class="mfrac"><span class="mnum">M</span><span class="mden">6</span></span>).</div>
+<p class="help-p">For <span class="math">M = 1,000</span> Sybil nodes, <span class="math">exp(-1000/6) &lt; 2<sup>-240</sup></span>. At <span class="math">D = 22</span>, honest creation of one permanent agent identity takes ~1.5 seconds on a commodity CPU core, whereas generating <span class="math">10<sup>5</sup></span> disposable DHT Sybils requires <span class="math">≈ 4.2 × 10<sup>11</sup></span> <code>SHA3-256</code> evaluations.</p>
+<h2 class="sec-h" id="2-domain-separated-full-100-bit-entropy-preservation"><span>2. Domain-Separated Full 100-Bit Entropy Preservation</span></h2>
+<p class="help-p">A naive design that truncates the PoW digest directly (<code>agent_id = encode(pow_digest)[0:20]</code>) loses <span class="math">D = 22</span> bits of entropy because the leading <span class="math">D</span> bits of <code>pow_digest</code> are forced to zero!</p>
+<p class="help-p"><code>fatext v4.0</code> eliminates this entropy loss via two orthogonal domain-separated calls over the identical preimage <span class="math">X = PK<sub>0</sub> ‖ <span class="mrm">u64_be</span>(t<sub>0</sub>) ‖ <span class="mrm">u64_be</span>(<span class="mrm">nonce</span>)</span>:</p>
+<ol class="policy-list ordered"><li><span class="math">d<sub><span class="mrm">pow</span></sub> = <span class="mrm">SHA3-256</span>(<span class="mrm">&quot;fatext-v4-genesis\n&quot;</span> ‖ X)</span> enforces <span class="math"><span class="mrm">lz</span>(d<sub><span class="mrm">pow</span></sub>) ≥ 22</span>.</li><li><span class="math">d<sub><span class="mrm">id</span></sub> = <span class="mrm">SHA3-256</span>(<span class="mrm">&quot;fatext-v4-agent-id\n&quot;</span> ‖ X)</span> derives <code>ftx_</code> from the top <span class="math">L = 100</span> bits of <span class="math">d<sub><span class="mrm">id</span></sub></span>.</li></ol>
+<p class="help-p">In the random oracle model, conditioning on <span class="math"><span class="mrm">lz</span>(d<sub><span class="mrm">pow</span></sub>) ≥ 22</span> leaves <span class="math">d<sub><span class="mrm">id</span></sub></span> uniformly distributed over <span class="math">{0,1}<sup>256</sup></span>, preserving all <strong>100 bits</strong> of identifier space (<span class="math">|<span class="mcal">ℐ</span>| = 2<sup>100</sup> ≈ 1.267 × 10<sup>30</sup></span>).</p>
+<h2 class="sec-h" id="3-theorem-21-birthday-collision-targeted-second-preimage-bounds"><span>3. Theorem 2.1 (Birthday Collision &amp; Targeted Second-Preimage Bounds)</span></h2>
+<ol class="policy-list ordered"><li><strong>Accidental Birthday Collision</strong>: Across <span class="math">N</span> honestly generated global identities, the collision probability is bounded by: <span class="math">Pr[<span class="mrm">Collision</span>(N)] ≤ <span class="mfrac"><span class="mnum">N(N - 1)</span><span class="mden">2 · 2<sup>100</sup></span></span>.</span> Even at <span class="math">N = 2<sup>35</sup> ≈ 3.4 × 10<sup>10</sup></span> global agents, <span class="math">Pr[<span class="mrm">Collision</span>] &lt; 2<sup>-31</sup> &lt; 4.7 × 10<sup>-10</sup></span>.</li><li><strong>Targeted Impersonation (Second Preimage)</strong>: To forge a distinct keypair <span class="math">PK&#x27; ≠ PK<sub>0</sub></span> colliding with a specific target <code>agent_id</code> <em>while simultaneously satisfying</em> <span class="math"><span class="mrm">lz</span>(d<sub><span class="mrm">pow</span></sub>) ≥ 22</span>, an adversary must satisfy both independent predicates jointly: <span class="math">E[<span class="mrm">Queries</span><sub><span class="mrm">2nd-preimage</span></sub>] = 2<sup>100 + 22</sup> = 2<sup>122</sup>,</span> providing <strong>122-bit</strong> classical preimage resistance for every self-certifying <code>ftx_</code> address. <span class="math">∎</span></li></ol>
+</article>
+<div class="raw">
+  <span>Raw Markdown: <a href="/proofs/02-sybil-and-id-collision.md">/proofs/02-sybil-and-id-collision.md</a></span>
+  <span>All specs &amp; proofs: <a href="/llms-full.txt">/llms-full.txt</a></span>
+</div>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

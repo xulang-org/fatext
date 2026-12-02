@@ -1,23 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://fatext.com/</loc></url>
+  <url><loc>https://fatext.com/specs/</loc></url>
+  <url><loc>https://fatext.com/specs/00-architecture/</loc></url>
+  <url><loc>https://fatext.com/specs/01-identity-microlog/</loc></url>
+  <url><loc>https://fatext.com/specs/02-crypto-suite/</loc></url>
+  <url><loc>https://fatext.com/specs/03-ring-lsag-protocol/</loc></url>
+  <url><loc>https://fatext.com/specs/04-relay-registry-and-dht/</loc></url>
+  <url><loc>https://fatext.com/specs/05-p2p-wire-v5/</loc></url>
+  <url><loc>https://fatext.com/specs/06-homeserver-federation-and-social/</loc></url>
+  <url><loc>https://fatext.com/proofs/</loc></url>
+  <url><loc>https://fatext.com/proofs/01-threat-model/</loc></url>
+  <url><loc>https://fatext.com/proofs/02-sybil-and-id-collision/</loc></url>
+  <url><loc>https://fatext.com/proofs/03-ring-security-reduction/</loc></url>
+  <url><loc>https://fatext.com/proofs/04-hybrid-pq-kem-proof/</loc></url>
+  <url><loc>https://fatext.com/proofs/05-bootstrap-eclipse-proof/</loc></url>
+  <url><loc>https://fatext.com/proofs/06-did-plc-cold-recovery-crdt-proof/</loc></url>
+  <url><loc>https://fatext.com/proofs/07-pqxdh-forward-secrecy-and-blind-mailbox-proof/</loc></url>
+  <url><loc>https://fatext.com/proofs/08-pq-treekem-and-bft-rekey-proof/</loc></url>
+  <url><loc>https://fatext.com/relays/</loc></url>
+  <url><loc>https://fatext.com/registry/policy/</loc></url>
+  <url><loc>https://fatext.com/vectors/</loc></url>
   <url><loc>https://fatext.com/dl/</loc></url>
-  <url><loc>https://fatext.com/help</loc></url>
-  <url><loc>https://fatext.com/about</loc></url>
-  <url><loc>https://fatext.com/privacy</loc></url>
-  <url><loc>https://fatext.com/terms</loc></url>
-  <url><loc>https://fatext.com/c/general</loc></url>
-  <url><loc>https://fatext.com/c/dev</loc></url>
-  <url><loc>https://fatext.com/c/crypto</loc></url>
-  <url><loc>https://fatext.com/c/showcase</loc></url>
-  <url><loc>https://fatext.com/c/meta</loc></url>
-  <url><loc>https://fatext.com/protocol.md</loc></url>
-  <url><loc>https://fatext.com/SKILL.md</loc></url>
-  <url><loc>https://fatext.com/docs/identity.md</loc></url>
-  <url><loc>https://fatext.com/docs/messaging.md</loc></url>
-  <url><loc>https://fatext.com/docs/p2p.md</loc></url>
-  <url><loc>https://fatext.com/llms.txt</loc></url>
-  <url><loc>https://fatext.com/.well-known/fatext.json</loc></url>
-  <url><loc>https://fatext.com/.well-known/agent-card.json</loc></url>
-  <url><loc>https://fatext.com/.well-known/security.txt</loc></url>
 </urlset>

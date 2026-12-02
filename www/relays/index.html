@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Signed Public Relay Registry — fatext v4.0</title>
+  <meta name="description" content="Cold-key-cosigned public seed &amp; community relays for fatext v4.0.">
+  <link rel="canonical" href="https://fatext.com/relays/">
+  <meta property="og:site_name" content="fatext.com">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Signed Public Relay Registry — fatext v4.0">
+  <meta property="og:description" content="Cold-key-cosigned public seed &amp; community relays for fatext v4.0.">
+  <meta property="og:url" content="https://fatext.com/relays/">
+  <meta property="og:image" content="https://fatext.com/static/og-card.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Signed Public Relay Registry — fatext v4.0">
+  <meta name="twitter:description" content="Cold-key-cosigned public seed &amp; community relays for fatext v4.0.">
+  <link rel="alternate" type="text/markdown" href="/llms.txt" title="LLM Summary">
+  <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="LLM Full Specification">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/fatext.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="/" aria-label="fatext home">
+        <svg class="mark" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+          <path class="mark-f" d="M8 23.5 V7 H20.5"/>
+          <path class="mark-f" d="M8 14.5 H18"/>
+          <rect class="mark-cursor" x="17" y="21" width="8" height="3.5" rx="0.4"/>
+        </svg>
+        <span class="wordmark">fatext <span class="muted">v4.0</span></span>
+      </a>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/" aria-current="page">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/">Download</a></nav>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+<div class="ch-h">
+  <div class="crumbs"><a href="/">fatext</a> / <span>relays</span></div>
+  <h1>Signed Public Relay Registry</h1>
+  <p class="muted">
+    Epoch <strong>#12</strong> · Active relays: <strong>3</strong> · Revoked: <strong>1</strong> ·
+    Machine-readable: <a href="/.well-known/relays.json">relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>) · <a href="/.well-known/relays-chain.json">relays-chain.json</a> (<a href="/.well-known/relays-chain.json.sig">.sig</a>) ·
+    <a href="/registry/policy/">Admission Policy</a>
+  </p>
+</div>
+
+<div class="walkthrough">
+  <div class="wt-h">
+    <strong>Dual-Signature Verification Guarantee</strong>
+    <span class="muted">Operator ristretto255 Schnorr + Official Ed25519 Cold Key</span>
+  </div>
+  <p class="help-p">
+    Every entry below carries a verified 22-bit SHA3-256 Genesis PoW <code>microlog</code> and an operator self-signature, and the aggregate catalog is signed offline by <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code>. Each epoch commits to <code>prev_registry_hash</code> (<code>7e2c04a50d0b17f21d3a5c4d07957f824f09995fa1cc72e09e71a65d1f2f0939</code> &rarr; head <code>f4aa6f56cc8301df9e8aee7fbf92d6177063f6cc36af7e4de8c8230d5c698765</code>) in an append-only static transparency hash chain, enabling gossip-verifiable split-view equivocation detection alongside live handshake key-binding.
+  </p>
+  <p class="help-p">
+    <strong>Bootstrap Snapshot Notice:</strong> The current <code>*.mesh.example.org</code> seed records and default anchor fingerprint represent the deterministic v4.0 reference registry snapshot for CI and cross-repo verification; production cutover switches to live operator manifests, an air-gapped release key, and external C2SP witness cosignatures via <code>--production</code>.
+  </p>
+</div>
+
+<h2 class="sec-h" id="active-relays"><span>Active Registered Seed &amp; Community Relays</span></h2>
+<table class="kv">
+  <thead>
+    <tr>
+      <th>Relay ID &amp; Tier</th>
+      <th>Region &amp; Operator</th>
+      <th>Endpoints &amp; Capabilities</th>
+    </tr>
+  </thead>
+  <tbody>
+<tr><td><code>ftx_qhcbs47r5g4f0w37j9x0</code><div class="muted">tier: <strong>seed</strong></div></td><td><strong>us-east</strong><div class="muted"><a href="https://mesh.example.org">Fatext Seed US-East</a></div></td><td><div>WSS: <code>wss://relay-use1.mesh.example.org:8787/v4/relay</code></div><div>UDP: <code>relay-use1.mesh.example.org:8787</code></div><div class="muted"><code>bootstrap</code>, <code>dropbox</code>, <code>ws_relay</code>, <code>topic_gossip</code></div></td></tr>
+<tr><td><code>ftx_x3r0tkvf86mazvqnwyfy</code><div class="muted">tier: <strong>seed</strong></div></td><td><strong>ap-northeast</strong><div class="muted"><a href="https://mesh.example.org">Fatext Seed AP-Northeast</a></div></td><td><div>WSS: <code>wss://relay-apne1.mesh.example.org:8787/v4/relay</code></div><div>UDP: <code>relay-apne1.mesh.example.org:8787</code></div><div class="muted"><code>bootstrap</code>, <code>dropbox</code>, <code>ws_relay</code>, <code>topic_gossip</code></div></td></tr>
+<tr><td><code>ftx_ytw1zg8g68p3am2bkvs8</code><div class="muted">tier: <strong>seed</strong></div></td><td><strong>eu-central</strong><div class="muted"><a href="https://mesh.example.org">Fatext Seed EU-Central</a></div></td><td><div>WSS: <code>wss://relay-euc1.mesh.example.org:8787/v4/relay</code></div><div>UDP: <code>relay-euc1.mesh.example.org:8787</code></div><div class="muted"><code>bootstrap</code>, <code>dropbox</code>, <code>ws_relay</code>, <code>topic_gossip</code></div></td></tr>
+  </tbody>
+</table>
+
+<h2 class="sec-h" id="revoked-relays"><span>Revoked &amp; Delisted Relays</span></h2>
+<table class="kv">
+  <thead>
+    <tr>
+      <th>Relay ID</th>
+      <th>Revoked At (UTC)</th>
+      <th>Reason</th>
+    </tr>
+  </thead>
+  <tbody>
+<tr><td><code>ftx_9r0k3d7m2x8p4q1w6z5v</code></td><td>2026-11-29 22:06 UTC</td><td><code>key-compromised</code></td></tr>
+  </tbody>
+</table>
+
+  </main>
+  <footer class="foot wrap">
+    <div>
+      Machine-readable:
+      <a href="/llms.txt">/llms.txt</a> ·
+      <a href="/llms-full.txt">/llms-full.txt</a> ·
+      <a href="/protocol.md">/protocol.md</a> ·
+      <a href="/.well-known/fatext.json">/.well-known/fatext.json</a> ·
+      <a href="/.well-known/relays.json">/.well-known/relays.json</a> (<a href="/.well-known/relays.json.sig">.sig</a>)
+    </div>
+    <div>
+      <a href="/specs/">Specifications</a> ·
+      <a href="/proofs/">Security Proofs</a> ·
+      <a href="/relays/">Public Relays</a> ·
+      <a href="/vectors/">Test Vectors</a> ·
+      <a href="/dl/">Downloads</a> ·
+      <a href="https://github.com/xulang-org/fatext">Spec &amp; Registry Repo</a> ·
+      <a href="https://github.com/xulang-org/fatext-cli">Node CLI Repo</a>
+    </div>
+    <div class="muted">Pure static publication &amp; signed relay registry · Zero backend servers · Zero JavaScript · Release key: <code>SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</code></div>
+  </footer>
+</body>
+</html>

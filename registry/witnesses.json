@@ -1,0 +1,21 @@
+{
+  "quorum": 2,
+  "v": 4,
+  "witnesses": [
+    {
+      "ed25519_pub": "IICIZOif0xbrf4Z/KmeX3Zv79eWE7KcAZqj0G/owoYo=",
+      "key_fp": "SHA256:huSmCG9PGtp/je0eabWvPI9SlMrzZVZ5XUS/3M0LUhs=",
+      "witness_id": "witness-1"
+    },
+    {
+      "ed25519_pub": "UufqR5Vr1+sFb89r7x5hGUwN3Ct1IH4UHSSa89tjyKw=",
+      "key_fp": "SHA256:MxnZJMpR6Pam73O53WDak8B5DinAB0a2v1yIeLnGQkA=",
+      "witness_id": "witness-2"
+    },
+    {
+      "ed25519_pub": "WI5GvI1ZCit+wBpz6AbVZ26MKHweIMM8zhffazNP8TM=",
+      "key_fp": "SHA256:B0Ud874u1f2t8YEdGk1e9YpB05c61RxxHFSCnt6+3zg=",
+      "witness_id": "witness-3"
+    }
+  ]
+}
