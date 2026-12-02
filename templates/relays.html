@@ -16,6 +16,9 @@
   <p class="help-p">
     Every entry below carries a verified 22-bit SHA3-256 Genesis PoW <code>microlog</code> and an operator self-signature, and the aggregate catalog is signed offline by <code>$official_fp</code>. Each epoch commits to <code>prev_registry_hash</code> (<code>$prev_registry_hash</code> &rarr; head <code>$registry_hash</code>) in an append-only static transparency hash chain, enabling gossip-verifiable split-view equivocation detection alongside live handshake key-binding.
   </p>
+  <p class="help-p">
+    <strong>Bootstrap Snapshot Notice:</strong> The current <code>*.mesh.example.org</code> seed records and default anchor fingerprint represent the deterministic v4.0 reference registry snapshot for CI and cross-repo verification; production cutover switches to live operator manifests, an air-gapped release key, and external C2SP witness cosignatures via <code>--production</code>.
+  </p>
 </div>
 
 <h2 class="sec-h" id="active-relays"><span>Active Registered Seed &amp; Community Relays</span></h2>

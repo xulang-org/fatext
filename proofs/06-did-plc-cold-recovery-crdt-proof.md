@@ -44,3 +44,20 @@ $$\text{Adv}^{\text{forge-rec}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\t
    - Case A ($PK'_{\text{rec}} \ne PK_{\text{rec}}$): $\mathcal{A}$ exhibits a distinct second preimage for $C_{\text{rec}}$ under `SHA3-256`, occurring with probability at most $(q_H + 1)/2^{256}$ in the Random Oracle Model.
    - Case B ($PK'_{\text{rec}} = PK_{\text{rec}}$): Reduction $\mathcal{B}$ embeds its Schnorr EUF-CMA challenge public key as $PK_{\text{rec}}$, computes $C_{\text{rec}}$ honestly, and hands $\mathcal{A}$ the entire online `master.seed` directly (since `recovery.seed` is cryptographically independent of `master.seed`). Any valid `sig_recovery` output by $\mathcal{A}$ is a direct existential forgery under $PK_{\text{rec}}$, reducing via the Forking Lemma to Discrete Logarithm in prime-order `ristretto255` ($\ell \approx 2^{252}$). $\square$
 
+## 4. Scope & Trade-off with Historical-Key Revocation
+
+Because Law 1 (`Tombstone-Wins`) intentionally allows **any** historical hot key $sk_{\text{id}}(1 \dots kv)$ to sign a terminal `revoke` event—preserving the offline pre-signed `fatext ctl kill` emergency circuit-breaker for spawned workers—cold recovery (`Law 2`) is strictly a **non-destructive hot-key rescue mechanism**:
+- **Protected**: Unauthorized hot-key `rotate` branches, compromised signing devices where the attacker omits `revoke`, and split-view `Equivocation-Freeze` locks caused by concurrent hot-key forks.
+- **Out of Scope**: Preventing a hot-key thief who already possesses `master.seed` (and therefore historical `sk_id(1)`) from issuing a destructive terminal `revoke` tombstone; in that adversarial case, Law 1 guarantees fast global kill of the compromised `ftx_` identifier and migration via `successor_id`.
+
+## 3. Theorem 6.3 (`v4.1` Commutative & Associative Double-`revoke` Join)
+
+**Bug in Naive Tombstone Merge**: If an honest controller issues an emergency revocation $R_1$ (`reason = "controller-emergency-revoke"`, head hash $h_1$) while a compromised hot-key device concurrently broadcasts $R_2$ (`reason = "compromised"`, head hash $h_2 \ne h_1$), an asymmetric rule such as `if state_a.revoked: return state_a` violates commutativity ($R_1 \sqcup R_2 \ne R_2 \sqcup R_1$) and causes replicas to diverge on `successor_id` and `reason`.
+
+**Statement (`v4.1` Deterministic Law 1 Join)**: When two verified states $(A, B)$ both satisfy `revoked = true`:
+- If `head_hash(A) == head_hash(B)`, preserve any already-marked `revoke_equivocated = true` state cleanly (`idempotent` & `commutative`).
+- If `head_hash(A) != head_hash(B)`, select `chosen = argmin_{head_hash}(A, B)` lexicographically and set `revoke_equivocated = true`, `revoke_reason = "equivocated-revoke"`, and `successor_id = null`.
+
+**Proof**: Lexicographic total ordering over SHA3-256 hex digests `head_hash` guarantees a unique global minimum $\min(h_1, \dots, h_m)$ over any finite set of conflicting `revoke` heads regardless of merge bracketing or delivery permutation. Clearing `successor_id` and fixing `revoke_reason = "equivocated-revoke"` whenever $|H| \ge 2$ yields identical state fields across $(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$ and $A \sqcup B = B \sqcup A$, preserving the join-semilattice laws under conflicting revocations.
+
+

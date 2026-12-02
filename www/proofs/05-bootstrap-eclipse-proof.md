@@ -14,7 +14,7 @@ Every `fatext v4.0` binary ships with a verified snapshot of `relays.json` signe
 
 Let the honest mesh contain $H$ active `--seed` nodes (each verified at `pow_bits >= 22`), and suppose an adversary invests total hashing budget $W$ (`SHA3-256` evaluations) to inject $S \approx W / 2^{22}$ Sybil `--seed` nodes.
 
- Crucially, a node's DHT coordinate is **not** freely chosen after PoW:
+Crucially, a node's DHT coordinate is **not** freely chosen after PoW:
 $$\text{node\_key} = \text{SHA3-256}(\text{"fatext-v4-dht-node\n"} \parallel \text{agent\_id}),$$
 where `agent_id` is fixed by $(PK_0, t_0, \text{pow\_nonce})$. To place a Sybil node within the $k$-closest XOR neighborhood of a specific target key $T$ (an interval of measure $k / H$ in $\{0,1\}^{256}$), each valid `22-bit` PoW identity lands in that neighborhood independently with probability $q = k / (H + S)$.
 

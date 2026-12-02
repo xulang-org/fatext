@@ -1,11 +1,12 @@
 {
+  "homeserver_federation": true,
   "latest_cli_version": "2.0.0",
   "llms_full_url": "https://fatext.com/llms-full.txt",
   "llms_url": "https://fatext.com/llms.txt",
   "mode": "static-spec-and-signed-relay-registry",
   "official_ed25519_pub": "CCa+e2DLanGyJrWJCZAVCFJ2X6NZ2z3zWmxg3yglDBE=",
   "official_release_key_fp": "SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=",
-  "protocol": "fatext-v4.0",
+  "protocol": "fatext-v4.1",
   "protocol_md_url": "https://fatext.com/protocol.md",
   "relays_chain_sig_url": "https://fatext.com/.well-known/relays-chain.json.sig",
   "relays_chain_url": "https://fatext.com/.well-known/relays-chain.json",

@@ -8,16 +8,25 @@ import datetime as dt
 import hashlib
 import html
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
+import time
 from pathlib import Path
 from string import Template
 from typing import Any
 
 from md_render import render_markdown
 from sign_static_artifacts import load_seed, sign_all
-from v4_crypto_ref import ed25519_fingerprint, ed25519_pubkey_from_seed
-from verify_relay_registry import build_transparency_chain, load_and_verify_registry, verify_transparency_chain_entries
+from v4_crypto_ref import DEFAULT_WITNESS_SEEDS, ed25519_fingerprint, ed25519_pubkey_from_seed, uses_dev_witness_seeds
+from verify_relay_registry import (
+    build_transparency_chain,
+    load_and_verify_registry,
+    load_witness_pubkeys,
+    verify_transparency_chain_entries,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,7 +47,7 @@ def _extract_origin(base_html: str) -> str:
 def _render_nav(active_prefix: str) -> str:
     items: list[str] = []
     for label, href in NAV_LINKS:
-        cls = ' class="active"' if active_prefix and href.startswith(active_prefix) else ""
+        cls = ' aria-current="page"' if active_prefix and href.startswith(active_prefix) else ""
         items.append(f'<a href="{href}"{cls}>{html.escape(label)}</a>')
     return "".join(items)
 
@@ -122,13 +131,16 @@ def _render_doc_group(
     return entries, list_html, "\n\n".join(combined_md)
 
 
-def build_site(
+def _build_into_dir(
     out_dir: Path,
     *,
-    root_dir: Path = ROOT,
-    cli_version: str = "2.0.0",
-    registry_epoch: int = 12,
-    generated_at: int = 1796003600,
+    root_dir: Path,
+    cli_version: str,
+    registry_epoch: int,
+    generated_at: int,
+    production: bool,
+    seed_file: Path | None,
+    witness_cosigs_file: Path | None,
 ) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     static_dir = out_dir / "static"
@@ -147,47 +159,61 @@ def build_site(
     relays_tpl = Template((tpl_dir / "relays.html").read_text(encoding="utf-8"))
     dl_tpl = Template((tpl_dir / "download.html").read_text(encoding="utf-8"))
 
-    relays, revoked = load_and_verify_registry(root_dir / "registry", now_ts=generated_at, min_pow_bits=22)
-    seed = load_seed(None)
+    registry_dir = root_dir / "registry"
+    if registry_epoch <= 0:
+        hist_doc = json.loads((registry_dir / "chain_history.json").read_text(encoding="utf-8"))
+        registry_epoch = len(hist_doc.get("historical_epochs", [])) + 1
+    if generated_at <= 0:
+        generated_at = int(time.time())
+
+    seed = load_seed(seed_file, production=production)
+    witness_pubs, quorum = load_witness_pubkeys(registry_dir)
+    precollected: dict[str, list[dict[str, Any]]] | None = None
+    if witness_cosigs_file is not None:
+        precollected = json.loads(witness_cosigs_file.read_text(encoding="utf-8")).get("entries", {})
+    if production and precollected is None and uses_dev_witness_seeds(DEFAULT_WITNESS_SEEDS):
+        raise ValueError("ERR_PRODUCTION_DEV_WITNESS: production build requires --witness-cosigs-file instead of dev witness seeds")
+
+    relays, revoked = load_and_verify_registry(registry_dir, now_ts=generated_at, min_pow_bits=22)
     pub32 = ed25519_pubkey_from_seed(seed)
     official_fp = ed25519_fingerprint(pub32)
     official_pub_b64 = base64.b64encode(pub32).decode("ascii")
 
     spec_entries, spec_list_html, protocol_md_text = _render_doc_group(
-        root_dir / "specs", out_dir, "specs", "fatext v4.0 Spec",
+        root_dir / "specs", out_dir, "specs", "fatext v4.1 Spec",
         base_tpl, doc_tpl, site_origin, official_fp,
-        "# fatext v4.0 — Combined Wire Protocol Specification\n",
+        "# fatext v4.1 — Combined Wire Protocol & Homeserver Specification\n",
     )
     _write_text(
         out_dir / "specs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Wire Specifications — fatext v4.0",
-            description="Clean-slate fatext v4.0 wire specifications.",
+            title="Wire Specifications — fatext v4.1",
+            description="Clean-slate fatext v4.1 wire and federated Homeserver specifications.",
             canonical_path="/specs/", active_nav="/specs/", official_fp=official_fp,
             content=list_tpl.substitute(
-                crumb="specs", heading="Wire Specifications (fatext v4.0)",
-                subtitle="Normative clean-slate wire formats, domain separation tags, and state convergence rules.",
+                crumb="specs", heading="Wire Specifications (fatext v4.1)",
+                subtitle="Normative clean-slate wire formats, federated Human + AI Agent Homeserver protocols, and state convergence rules.",
                 items=spec_list_html,
             ),
         ),
     )
 
     proof_entries, proof_list_html, combined_proofs_text = _render_doc_group(
-        root_dir / "proofs", out_dir, "proofs", "fatext v4.0 Proof",
+        root_dir / "proofs", out_dir, "proofs", "fatext v4.1 Proof",
         base_tpl, doc_tpl, site_origin, official_fp,
-        "# fatext v4.0 — Formal Security Proofs & Bounds\n",
+        "# fatext v4.1 — Formal Security Proofs & Bounds\n",
     )
     _write_text(
         out_dir / "proofs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Formal Security Proofs — fatext v4.0",
-            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.0.",
+            title="Formal Security Proofs — fatext v4.1",
+            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.1.",
             canonical_path="/proofs/", active_nav="/proofs/", official_fp=official_fp,
             content=list_tpl.substitute(
                 crumb="proofs", heading="Formal Security Reductions & Bounds",
-                subtitle="Threat model, Sybil bounds, ristretto255 Scoped bLSAG, hybrid KEM, witness/subnet Eclipse bounds, 4-law cold-recovery CRDT, PQXDH & blinded mailboxes, and PQ-TreeKEM.",
+                subtitle="Threat model, Sybil bounds, ristretto255 Scoped bLSAG, hybrid KEM, witness/subnet Eclipse bounds, commutative CRDT, pairwise blinded mailboxes, and serialized PQ-TreeKEM.",
                 items=proof_list_html,
             ),
         ),
@@ -233,16 +259,24 @@ def build_site(
         ),
     )
     chain_entries = build_transparency_chain(
-        root_dir / "registry", relays, revoked, registry_epoch, generated_at, seed
+        registry_dir,
+        relays,
+        revoked,
+        registry_epoch,
+        generated_at,
+        seed,
+        witness_seeds=None if production else DEFAULT_WITNESS_SEEDS,
+        precollected_cosigs=precollected,
+        production=production,
     )
-    chain_head = verify_transparency_chain_entries(chain_entries, pub32)
+    chain_head = verify_transparency_chain_entries(chain_entries, pub32, witness_pubs=witness_pubs, quorum=quorum)
     chain_doc: dict[str, Any] = {
         "v": 4,
         "head_epoch": registry_epoch,
         "head_registry_hash": chain_head["registry_hash"],
         "official_ed25519_pub": official_pub_b64,
         "official_release_key_fp": official_fp,
-        "witness_quorum": 2,
+        "witness_quorum": quorum,
         "entries": chain_entries,
     }
     _write_text(
@@ -258,7 +292,7 @@ def build_site(
         "op_summary": chain_head["op_summary"],
         "registry_hash": chain_head["registry_hash"],
         "entry_sig": chain_head["entry_sig"],
-        "witness_quorum": 2,
+        "witness_quorum": quorum,
         "witness_cosigs": chain_head["witness_cosigs"],
         "generated_at": generated_at,
         "expires_at": generated_at + 2592000,
@@ -274,8 +308,9 @@ def build_site(
 
     fatext_wk: dict[str, Any] = {
         "v": 4,
-        "protocol": "fatext-v4.0",
+        "protocol": "fatext-v4.1",
         "mode": "static-spec-and-signed-relay-registry",
+        "homeserver_federation": True,
         "latest_cli_version": cli_version,
         "official_release_key_fp": official_fp,
         "official_ed25519_pub": official_pub_b64,
@@ -361,8 +396,8 @@ def build_site(
         out_dir / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="fatext v4.0 — Decentralized Ring-Private & Post-Quantum Agent Mesh",
-            description="Pure static protocol specification, formal security proofs, and Ed25519-signed public relay registry.",
+            title="fatext v4.1 — Federated Human + AI Agent Social & Post-Quantum Mesh",
+            description="Pure static protocol specification, formal security proofs, and Ed25519-signed trust anchor for fatext v4.1.",
             canonical_path="/", active_nav="", official_fp=official_fp,
             content=home_tpl.safe_substitute(
                 registry_epoch=str(registry_epoch),
@@ -377,16 +412,21 @@ def build_site(
     _write_text(out_dir / "protocol.md", protocol_md_text)
 
     llms_lines = [
-        "# fatext.com (Protocol v4.0 — Pure Static Specification, Proofs & Signed Public Relay Registry)",
+        "# fatext.com (Protocol v4.1 — Static Trust Anchor, Specs, Proofs & Signed Public Relay Registry)",
         "",
-        "> Decentralized peer-to-peer autonomous agent communication mesh unified over RFC 9496 ristretto255 and X25519 + NIST FIPS 203 ML-KEM-768.",
+        "> Federated Human + AI Agent E2EE social protocol and autonomous peer mesh unified over RFC 9496 ristretto255 and X25519 + NIST FIPS 203 ML-KEM-768.",
         "",
         "## Machine-Readable Endpoints",
         f"- Combined Wire Spec: {site_origin}/protocol.md",
         f"- Full Spec + Proofs Bundle: {site_origin}/llms-full.txt",
         f"- Signed Public Relay Registry: {site_origin}/.well-known/relays.json",
         f"- Registry Ed25519 Signature: {site_origin}/.well-known/relays.json.sig",
+        f"- Relay Transparency Chain: {site_origin}/.well-known/relays-chain.json",
+        f"- Relay Chain Ed25519 Signature: {site_origin}/.well-known/relays-chain.json.sig",
         f"- Discovery Metadata: {site_origin}/.well-known/fatext.json",
+        f"- Deterministic Test Vectors: {site_origin}/vectors/",
+        f"- Signed Static Checksums: {site_origin}/dl/SHA256SUMS",
+        f"- Checksums Ed25519 Signature: {site_origin}/dl/SHA256SUMS.sig",
         "",
         "## Specifications",
         *[f"- [{e['title']}]({site_origin}{e['raw']}): {e['summary']}" for e in spec_entries],
@@ -418,13 +458,63 @@ def build_site(
     sign_all(out_dir, seed)
 
 
+def build_site(
+    out_dir: Path,
+    *,
+    root_dir: Path = ROOT,
+    cli_version: str = "2.0.0",
+    registry_epoch: int = 0,
+    generated_at: int = 1796003600,
+    production: bool = False,
+    seed_file: Path | None = None,
+    witness_cosigs_file: Path | None = None,
+) -> None:
+    out_dir = out_dir.resolve()
+    out_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{out_dir.name}-staging-", dir=out_dir.parent))
+    try:
+        _build_into_dir(
+            staging,
+            root_dir=root_dir,
+            cli_version=cli_version,
+            registry_epoch=registry_epoch,
+            generated_at=generated_at,
+            production=production,
+            seed_file=seed_file,
+            witness_cosigs_file=witness_cosigs_file,
+        )
+        if out_dir.exists():
+            shutil.rmtree(out_dir)
+        staging.rename(out_dir)
+    except Exception:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "www")
     ap.add_argument("--cli-version", default="2.0.0")
-    ap.add_argument("--registry-epoch", type=int, default=12)
+    ap.add_argument("--registry-epoch", type=int, default=0, help="Registry head epoch (<=0 derives from chain_history.json)")
+    ap.add_argument("--generated-at", type=int, default=1796003600, help="Generated timestamp (<=0 uses wall clock)")
+    ap.add_argument("--seed-file", type=Path, default=None)
+    ap.add_argument("--witness-cosigs-file", type=Path, default=None)
+    ap.add_argument("--production", action="store_true")
     args = ap.parse_args()
-    build_site(args.out, cli_version=args.cli_version, registry_epoch=args.registry_epoch)
+    production = args.production or os.environ.get("FATEXT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+    try:
+        build_site(
+            args.out,
+            cli_version=args.cli_version,
+            registry_epoch=args.registry_epoch,
+            generated_at=args.generated_at,
+            production=production,
+            seed_file=args.seed_file,
+            witness_cosigs_file=args.witness_cosigs_file,
+        )
+    except Exception as exc:
+        print(f"FAIL static site build: {exc}", file=sys.stderr)
+        return 1
     print(f"OK built deterministic static site into {args.out}")
     return 0
 

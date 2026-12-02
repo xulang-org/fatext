@@ -12,7 +12,7 @@ sign-registry:
 
 verify:
 	$(PYTHON) scripts/verify_vectors.py
-	$(PYTHON) scripts/verify_relay_registry.py
+	$(PYTHON) scripts/verify_relay_registry.py --now 0
 	$(PYTHON) scripts/sign_static_artifacts.py --www www --verify
 	$(PYTHON) scripts/test_static_site.py
 

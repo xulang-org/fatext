@@ -32,7 +32,7 @@
         </svg>
         <span class="wordmark">fatext <span class="muted">v4.0</span></span>
       </a>
-      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/" class="active">Download</a></nav>
+      <nav class="nav" aria-label="Primary"><a href="/specs/">Specs</a><a href="/proofs/">Proofs</a><a href="/relays/">Public Relays</a><a href="/vectors/">Vectors</a><a href="/dl/" aria-current="page">Download</a></nav>
     </div>
   </header>
   <main id="main" class="wrap">
@@ -51,8 +51,11 @@
   </div>
   <pre class="term">Fingerprint: <span class="wt-out">SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=</span>
 Ed25519 Pub: <span class="wt-out">CCa+e2DLanGyJrWJCZAVCFJ2X6NZ2z3zWmxg3yglDBE=</span>
-Manifest:    <a href="/dl/SHA256SUMS">/dl/SHA256SUMS</a>
-Signature:   <a href="/dl/SHA256SUMS.sig">/dl/SHA256SUMS.sig</a></pre>
+Static Sums: <a href="/dl/SHA256SUMS">/dl/SHA256SUMS</a> (<a href="/dl/SHA256SUMS.sig">.sig</a>)
+CLI Binaries: <a href="https://github.com/xulang-org/fatext-cli/releases">github.com/xulang-org/fatext-cli/releases</a></pre>
+  <p class="help-p">
+    <strong>Scope &amp; Key Notice:</strong> <code>/dl/SHA256SUMS</code> (+ <code>.sig</code>) authenticates the static protocol specifications, JSON test vectors, and relay registry bundle published on <code>fatext.com</code>; prebuilt <code>fatext-cli</code> archives and their binary checksums are distributed from the <a href="https://github.com/xulang-org/fatext-cli/releases"><code>fatext-cli</code> releases page</a>. The fingerprint above is the deterministic dev/bootstrap anchor used by CI until production cold-key cutover (<code>--production</code>).
+  </p>
 </div>
 
 <h2 class="sec-h" id="targets"><span>Supported Native Build Targets</span></h2>

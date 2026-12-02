@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 from typing import Any
 
 # --- Field & Group Constants ---
@@ -45,9 +46,31 @@ DEFAULT_WITNESS_SEEDS: dict[str, bytes] = {
 DEFAULT_WITNESS_QUORUM = 2
 
 
+def is_dev_official_seed(seed32: bytes) -> bool:
+    return seed32 == DEFAULT_OFFICIAL_ED25519_SEED
+
+
+def uses_dev_witness_seeds(seeds: dict[str, bytes]) -> bool:
+    return any(seeds.get(wid) == dev_seed for wid, dev_seed in DEFAULT_WITNESS_SEEDS.items())
+
+
 # --- JCS & Framing ---
+def _canonicalize_json(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {
+            k: _canonicalize_json(v)
+            for k, v in sorted(obj.items(), key=lambda kv: kv[0].encode("utf-16-be"))
+        }
+    if isinstance(obj, list):
+        return [_canonicalize_json(item) for item in obj]
+    if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
+        raise ValueError("RFC 8785 JCS forbids NaN/Infinity floats")
+    return obj
+
+
 def jcs_bytes(obj: Any) -> bytes:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    canonical = _canonicalize_json(obj)
+    return json.dumps(canonical, sort_keys=False, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 def leading_zero_bits(digest: bytes) -> int:
@@ -472,3 +495,266 @@ def check_mlkem768_ek(ek: bytes) -> bool:
         if c0 >= 3329 or c1 >= 3329:
             return False
     return True
+
+
+# --- NIST FIPS 203 Final ML-KEM-768 (n=256, k=3, q=3329, eta1=2, eta2=2, du=10, dv=4) ---
+MLKEM_Q = 3329
+MLKEM_N = 256
+MLKEM768_K = 3
+MLKEM768_DU = 10
+MLKEM768_DV = 4
+MLKEM_INV_128 = 3303  # 128^-1 mod 3329
+
+_MLKEM_ZETAS: tuple[int, ...] = tuple(
+    pow(17, int(f"{i:07b}"[::-1], 2), MLKEM_Q) for i in range(128)
+)
+_MLKEM_ZETAS_BASE: tuple[int, ...] = tuple(
+    pow(17, 2 * int(f"{i:07b}"[::-1], 2) + 1, MLKEM_Q) for i in range(128)
+)
+
+
+def _mlkem_ntt(f: list[int]) -> list[int]:
+    a = [x % MLKEM_Q for x in f]
+    i = 1
+    length = 128
+    while length >= 2:
+        for start in range(0, MLKEM_N, 2 * length):
+            zeta = _MLKEM_ZETAS[i]
+            i += 1
+            for j in range(start, start + length):
+                t = (zeta * a[j + length]) % MLKEM_Q
+                a[j + length] = (a[j] - t) % MLKEM_Q
+                a[j] = (a[j] + t) % MLKEM_Q
+        length >>= 1
+    return a
+
+
+def _mlkem_inv_ntt(f_hat: list[int]) -> list[int]:
+    a = [x % MLKEM_Q for x in f_hat]
+    i = 127
+    length = 2
+    while length <= 128:
+        for start in range(0, MLKEM_N, 2 * length):
+            zeta = _MLKEM_ZETAS[i]
+            i -= 1
+            for j in range(start, start + length):
+                t = a[j]
+                a[j] = (t + a[j + length]) % MLKEM_Q
+                a[j + length] = (zeta * (a[j + length] - t)) % MLKEM_Q
+        length <<= 1
+    return [(x * MLKEM_INV_128) % MLKEM_Q for x in a]
+
+
+def _mlkem_base_case_multiply(a0: int, a1: int, b0: int, b1: int, gamma: int) -> tuple[int, int]:
+    c0 = (a0 * b0 + a1 * b1 * gamma) % MLKEM_Q
+    c1 = (a0 * b1 + a1 * b0) % MLKEM_Q
+    return c0, c1
+
+
+def _mlkem_multiply_ntts(f_hat: list[int], g_hat: list[int]) -> list[int]:
+    h = [0] * MLKEM_N
+    for i in range(128):
+        c0, c1 = _mlkem_base_case_multiply(
+            f_hat[2 * i], f_hat[2 * i + 1], g_hat[2 * i], g_hat[2 * i + 1], _MLKEM_ZETAS_BASE[i]
+        )
+        h[2 * i] = c0
+        h[2 * i + 1] = c1
+    return h
+
+
+def _mlkem_poly_add(a: list[int], b: list[int]) -> list[int]:
+    return [(x + y) % MLKEM_Q for x, y in zip(a, b)]
+
+
+def _mlkem_poly_sub(a: list[int], b: list[int]) -> list[int]:
+    return [(x - y) % MLKEM_Q for x, y in zip(a, b)]
+
+
+def _mlkem_sample_ntt(seed34: bytes) -> list[int]:
+    # Request enough SHAKE128 squeeze bytes cleanly; 840 bytes gives >99.999% coverage, fallback extends if needed
+    out_len = 840
+    while True:
+        stream = hashlib.shake_128(seed34).digest(out_len)
+        a_hat: list[int] = []
+        pos = 0
+        while len(a_hat) < MLKEM_N and pos + 3 <= len(stream):
+            b0, b1, b2 = stream[pos], stream[pos + 1], stream[pos + 2]
+            pos += 3
+            d1 = b0 + 256 * (b1 % 16)
+            d2 = (b1 >> 4) + 16 * b2
+            if d1 < MLKEM_Q:
+                a_hat.append(d1)
+            if d2 < MLKEM_Q and len(a_hat) < MLKEM_N:
+                a_hat.append(d2)
+        if len(a_hat) == MLKEM_N:
+            return a_hat
+        out_len += 256
+
+
+def _mlkem_sample_poly_cbd2(b128: bytes) -> list[int]:
+    if len(b128) != 128:
+        raise ValueError("CBD_2 requires 128 bytes")
+    bits = int.from_bytes(b128, "little")
+    f = [0] * MLKEM_N
+    for i in range(MLKEM_N):
+        chunk = (bits >> (4 * i)) & 0xF
+        x = (chunk & 1) + ((chunk >> 1) & 1)
+        y = ((chunk >> 2) & 1) + ((chunk >> 3) & 1)
+        f[i] = (x - y) % MLKEM_Q
+    return f
+
+
+def _mlkem_byte_encode(f: list[int], d: int) -> bytes:
+    acc = 0
+    bit_pos = 0
+    mask = (1 << d) - 1
+    for coeff in f:
+        acc |= (coeff & mask) << bit_pos
+        bit_pos += d
+    return acc.to_bytes(32 * d, "little")
+
+
+def _mlkem_byte_decode(b: bytes, d: int) -> list[int]:
+    if len(b) != 32 * d:
+        raise ValueError(f"byte_decode_{d} requires {32 * d} bytes")
+    val = int.from_bytes(b, "little")
+    mask = (1 << d) - 1
+    mod = MLKEM_Q if d == 12 else (1 << d)
+    f = [0] * MLKEM_N
+    for i in range(MLKEM_N):
+        c = (val >> (i * d)) & mask
+        if d == 12 and c >= MLKEM_Q:
+            raise ValueError("non-canonical 12-bit coefficient >= 3329")
+        f[i] = c % mod
+    return f
+
+
+def _mlkem_compress(x: int, d: int) -> int:
+    return (((x % MLKEM_Q) << d) + 1664) // MLKEM_Q % (1 << d)
+
+
+def _mlkem_decompress(y: int, d: int) -> int:
+    return ((y * MLKEM_Q) + (1 << (d - 1))) >> d
+
+
+def _mlkem_prf_eta2(sigma32: bytes, n_byte: int) -> bytes:
+    return hashlib.shake_256(sigma32 + bytes([n_byte])).digest(128)
+
+
+def _k_pke_keygen(d32: bytes) -> tuple[bytes, bytes]:
+    g_out = hashlib.sha3_512(d32 + bytes([MLKEM768_K])).digest()
+    rho, sigma = g_out[:32], g_out[32:64]
+    n_cnt = 0
+    a_hat = [
+        [_mlkem_sample_ntt(rho + bytes([j, i])) for j in range(MLKEM768_K)]
+        for i in range(MLKEM768_K)
+    ]
+    s = []
+    for _ in range(MLKEM768_K):
+        s.append(_mlkem_sample_poly_cbd2(_mlkem_prf_eta2(sigma, n_cnt)))
+        n_cnt += 1
+    e = []
+    for _ in range(MLKEM768_K):
+        e.append(_mlkem_sample_poly_cbd2(_mlkem_prf_eta2(sigma, n_cnt)))
+        n_cnt += 1
+    s_hat = [_mlkem_ntt(p) for p in s]
+    e_hat = [_mlkem_ntt(p) for p in e]
+    t_hat: list[list[int]] = []
+    for i in range(MLKEM768_K):
+        acc = list(e_hat[i])
+        for j in range(MLKEM768_K):
+            acc = _mlkem_poly_add(acc, _mlkem_multiply_ntts(a_hat[i][j], s_hat[j]))
+        t_hat.append(acc)
+    ek_pke = b"".join(_mlkem_byte_encode(p, 12) for p in t_hat) + rho
+    dk_pke = b"".join(_mlkem_byte_encode(p, 12) for p in s_hat)
+    return ek_pke, dk_pke
+
+
+def _k_pke_encrypt(ek_pke: bytes, m32: bytes, r32: bytes) -> bytes:
+    if len(ek_pke) != 1184 or len(m32) != 32 or len(r32) != 32:
+        raise ValueError("invalid ML-KEM-768 K-PKE.Encrypt input sizes")
+    t_hat = [_mlkem_byte_decode(ek_pke[384 * i : 384 * (i + 1)], 12) for i in range(MLKEM768_K)]
+    rho = ek_pke[1152:1184]
+    a_hat = [
+        [_mlkem_sample_ntt(rho + bytes([j, i])) for j in range(MLKEM768_K)]
+        for i in range(MLKEM768_K)
+    ]
+    n_cnt = 0
+    y = []
+    for _ in range(MLKEM768_K):
+        y.append(_mlkem_sample_poly_cbd2(_mlkem_prf_eta2(r32, n_cnt)))
+        n_cnt += 1
+    e1 = []
+    for _ in range(MLKEM768_K):
+        e1.append(_mlkem_sample_poly_cbd2(_mlkem_prf_eta2(r32, n_cnt)))
+        n_cnt += 1
+    e2 = _mlkem_sample_poly_cbd2(_mlkem_prf_eta2(r32, n_cnt))
+
+    y_hat = [_mlkem_ntt(p) for p in y]
+    u: list[list[int]] = []
+    for i in range(MLKEM768_K):
+        acc = [0] * MLKEM_N
+        for j in range(MLKEM768_K):
+            acc = _mlkem_poly_add(acc, _mlkem_multiply_ntts(a_hat[j][i], y_hat[j]))
+        u.append(_mlkem_poly_add(_mlkem_inv_ntt(acc), e1[i]))
+
+    mu = [_mlkem_decompress(b, 1) for b in _mlkem_byte_decode(m32, 1)]
+    v_hat = [0] * MLKEM_N
+    for i in range(MLKEM768_K):
+        v_hat = _mlkem_poly_add(v_hat, _mlkem_multiply_ntts(t_hat[i], y_hat[i]))
+    v = _mlkem_poly_add(_mlkem_poly_add(_mlkem_inv_ntt(v_hat), e2), mu)
+
+    c1 = b"".join(_mlkem_byte_encode([_mlkem_compress(c, MLKEM768_DU) for c in p], MLKEM768_DU) for p in u)
+    c2 = _mlkem_byte_encode([_mlkem_compress(c, MLKEM768_DV) for c in v], MLKEM768_DV)
+    return c1 + c2
+
+
+def _k_pke_decrypt(dk_pke: bytes, ct1088: bytes) -> bytes:
+    if len(dk_pke) != 1152 or len(ct1088) != 1088:
+        raise ValueError("invalid ML-KEM-768 K-PKE.Decrypt input sizes")
+    c1, c2 = ct1088[:960], ct1088[960:1088]
+    u = [
+        [_mlkem_decompress(c, MLKEM768_DU) for c in _mlkem_byte_decode(c1[320 * i : 320 * (i + 1)], MLKEM768_DU)]
+        for i in range(MLKEM768_K)
+    ]
+    v = [_mlkem_decompress(c, MLKEM768_DV) for c in _mlkem_byte_decode(c2, MLKEM768_DV)]
+    s_hat = [_mlkem_byte_decode(dk_pke[384 * i : 384 * (i + 1)], 12) for i in range(MLKEM768_K)]
+    acc = [0] * MLKEM_N
+    for i in range(MLKEM768_K):
+        acc = _mlkem_poly_add(acc, _mlkem_multiply_ntts(s_hat[i], _mlkem_ntt(u[i])))
+    w = _mlkem_poly_sub(v, _mlkem_inv_ntt(acc))
+    return _mlkem_byte_encode([_mlkem_compress(c, 1) for c in w], 1)
+
+
+def mlkem768_keygen_internal(d: bytes, z: bytes) -> tuple[bytes, bytes]:
+    if len(d) != 32 or len(z) != 32:
+        raise ValueError("ML-KEM-768 KeyGen_internal requires 32B d and 32B z")
+    ek_pke, dk_pke = _k_pke_keygen(d)
+    dk = dk_pke + ek_pke + hashlib.sha3_256(ek_pke).digest() + z
+    return ek_pke, dk
+
+
+def mlkem768_encaps_internal(ek: bytes, m: bytes) -> tuple[bytes, bytes]:
+    if len(ek) != 1184 or len(m) != 32:
+        raise ValueError("ML-KEM-768 Encaps_internal requires 1184B ek and 32B m")
+    if not check_mlkem768_ek(ek):
+        raise ValueError("ML-KEM-768 encapsulation key failed modulus check")
+    g_out = hashlib.sha3_512(m + hashlib.sha3_256(ek).digest()).digest()
+    k_shared, r32 = g_out[:32], g_out[32:64]
+    ct = _k_pke_encrypt(ek, m, r32)
+    return k_shared, ct
+
+
+def mlkem768_decaps(dk: bytes, ct: bytes) -> bytes:
+    if len(dk) != 2400 or len(ct) != 1088:
+        raise ValueError("ML-KEM-768 Decaps requires 2400B dk and 1088B ct")
+    dk_pke = dk[:1152]
+    ek_pke = dk[1152:2336]
+    h_ek = dk[2336:2368]
+    z = dk[2368:2400]
+    m_prime = _k_pke_decrypt(dk_pke, ct)
+    g_out = hashlib.sha3_512(m_prime + h_ek).digest()
+    k_prime, r_prime = g_out[:32], g_out[32:64]
+    k_bar = hashlib.shake_256(z + ct).digest(32)
+    c_prime = _k_pke_encrypt(ek_pke, m_prime, r_prime)
+    return k_prime if c_prime == ct else k_bar
