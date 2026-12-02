@@ -39,5 +39,5 @@ jobs:
           tar -C www -czf "dist/fatext-static-${TAG}.tar.gz" .
           (cd dist && sha256sum "fatext-static-${TAG}.tar.gz" > SHA256SUMS)
           gh release create "$TAG" --title "fatext static bundle $TAG" \
-            --notes "Deterministic zero-JS v4.0 static specification, formal proofs, vectors, and signed relay registry bundle." \
+            --notes "Deterministic zero-JS v4.2 static specification, formal proofs, vectors, and signed relay registry bundle." \
             "dist/fatext-static-${TAG}.tar.gz" dist/SHA256SUMS
