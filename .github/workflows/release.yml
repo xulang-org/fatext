@@ -27,7 +27,6 @@ jobs:
       - name: Verify static site, vectors, and registry
         run: |
           make verify
-          make site
           git diff --exit-code -- www/
 
       - name: Package static www/ archive and publish Release

@@ -3,18 +3,18 @@
   "v": 4,
   "witnesses": [
     {
-      "ed25519_pub": "IICIZOif0xbrf4Z/KmeX3Zv79eWE7KcAZqj0G/owoYo=",
-      "key_fp": "SHA256:huSmCG9PGtp/je0eabWvPI9SlMrzZVZ5XUS/3M0LUhs=",
+      "ed25519_pub": "Ecl4rb5o6a2z5pOAMwACbvWS6+sPULd34J7jMPlluYM=",
+      "key_fp": "SHA256:g4a+D6BRV52xHY/k8dBVvOlGPBromnC91HUWkYrLipw=",
       "witness_id": "witness-1"
     },
     {
-      "ed25519_pub": "UufqR5Vr1+sFb89r7x5hGUwN3Ct1IH4UHSSa89tjyKw=",
-      "key_fp": "SHA256:MxnZJMpR6Pam73O53WDak8B5DinAB0a2v1yIeLnGQkA=",
+      "ed25519_pub": "mXKC3sjia5m6SaJ5bv15Fwu89EiNDnEZw/x1VyUoLmI=",
+      "key_fp": "SHA256:wgSksCVTQaY+Gm5IV8rbWxO7Omk0LdyN78U4zDxQlRY=",
       "witness_id": "witness-2"
     },
     {
-      "ed25519_pub": "WI5GvI1ZCit+wBpz6AbVZ26MKHweIMM8zhffazNP8TM=",
-      "key_fp": "SHA256:B0Ud874u1f2t8YEdGk1e9YpB05c61RxxHFSCnt6+3zg=",
+      "ed25519_pub": "FHxgp9hxJ6VlMAItGR+GBROCPx/eY+d1R3CSfnRPevI=",
+      "key_fp": "SHA256:HXsQ5Ysk6KsCNtZUNPOca58vgCHXbTDMX9mvbYpwq6c=",
       "witness_id": "witness-3"
     }
   ]

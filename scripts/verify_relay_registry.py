@@ -608,6 +608,8 @@ def main() -> int:
         precollected: dict[str, list[dict[str, Any]]] | None = None
         if args.witness_cosigs_file is not None:
             precollected = json.loads(args.witness_cosigs_file.read_text(encoding="utf-8")).get("entries", {})
+        elif not production and (args.registry_dir / "witness_cosigs.json").is_file():
+            precollected = json.loads((args.registry_dir / "witness_cosigs.json").read_text(encoding="utf-8")).get("entries", {})
         if production and precollected is None and uses_dev_witness_seeds(DEFAULT_WITNESS_SEEDS):
             raise ValueError("ERR_PRODUCTION_DEV_WITNESS: production mode requires --witness-cosigs-file instead of dev witness seeds")
 

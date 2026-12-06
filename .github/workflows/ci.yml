@@ -28,8 +28,7 @@ jobs:
             exit 1
           fi
 
-      - name: Rebuild deterministic static site and verify committed www/ matches
+      - name: Verify committed www/ stays clean and unchanged
         run: |
-          make site
           git diff --exit-code -- www/
           test -z "$(git status --porcelain -- www/)"

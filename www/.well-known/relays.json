@@ -1,9 +1,9 @@
 {
-  "entry_sig": "IilKAdRzpIDixGj5Dv+a6dPbqgsdOqXtM5mswDsNYENEo6R6feY54pek9h+4/xADEUG4aaHEEAFLZgNZaKCbAg==",
+  "entry_sig": "tjmNtq6SuXp50hb7TtIzKMSvVhSNbe9psob1pXMCCLL5/poGvQlc8JZqUy6dwbfCyWRY0srhkkslQIOrqZkADg==",
   "expires_at": 1798595600,
   "generated_at": 1796003600,
-  "official_ed25519_pub": "CCa+e2DLanGyJrWJCZAVCFJ2X6NZ2z3zWmxg3yglDBE=",
-  "official_release_key_fp": "SHA256:M/gUfClCKyVtElAjDBClqBoUETHr49gjhTwBpRVrSko=",
+  "official_ed25519_pub": "1bBSs9Lun+FP1Dl427VNkjNyo/h9t2MipXuBNutSCpM=",
+  "official_release_key_fp": "SHA256:X6y/SvcN6UuuEEOtAAHwTkO63V+5dAsIvbJokjYs6k8=",
   "op_summary": "checkpoint:3-active-seeds-1-revoked",
   "prev_registry_hash": "7e2c04a50d0b17f21d3a5c4d07957f824f09995fa1cc72e09e71a65d1f2f0939",
   "registry_epoch": 12,
@@ -150,15 +150,15 @@
   "v": 4,
   "witness_cosigs": [
     {
-      "cosig": "Ks3YHlv1wxKkOAWdt08KdR+yfv/wlMkxezVQMOfLB0eQjzYBxLvJV7gBrk2lsZ58ZTvk6XpVfWMwXbk4bnXaDg==",
+      "cosig": "y0WTYu9mKP/bu/4oeE5C1EC7gGqxCdjUQMXSCB5tgU4cf39QF0y5z+NAYQj2xR5FomSjmu6Uaf3UP5kIAZnyCw==",
       "witness_id": "witness-1"
     },
     {
-      "cosig": "j358j6oTopIHPsTrR+/u2BIz8ZG+yQdoPLIyqLjEZ+88q9TnFmpK9LUtorTcvv0OsclVM0LeRuYdB/RsX+uUAg==",
+      "cosig": "0g5hMP7IJsCzU6KFjGmua2ARZQbRL5Hs+Jz3jfaAa5bJy+cTHU3ELXderZPySSQcQsvwTidnkFapAeGGj9vPBQ==",
       "witness_id": "witness-2"
     },
     {
-      "cosig": "H3Qv1Wv62xXHZCi+AgSymEYcl92OwiM3sDPBJEm1Fg/Fg9vHqadH0s6LyFThz6bA7YvVYbgqI4ZH90Vs73HPDQ==",
+      "cosig": "uTG3lNB3ICOU1/ftIWTcvXV5nXXUMY68KQ8oKgLaltpp9sRvXHqF3NmJJCyuDwBW2spWvpi+2ffYzFnYDIUlCQ==",
       "witness_id": "witness-3"
     }
   ],

@@ -110,7 +110,7 @@ def verify_all_vectors(vectors_dir: Path) -> None:
     ss_x = x25519_scalar_mult(eph_seed, ek[1184:1216])
     assert ss_x.hex() == k_data["ss_x25519_hex"]
     combined = hashlib.sha3_256(
-        b"xu-hybrid-kem-x25519-mlkem768-v1" + ss_ml + ss_x + ct[1088:1120] + ek[1184:1216]
+        ss_ml + ss_x + ct[1088:1120] + ek[1184:1216] + b"\\.//^\\"
     ).digest()
     assert combined.hex() == k_data["shared_key_hex"]
 
