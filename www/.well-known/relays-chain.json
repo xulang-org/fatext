@@ -1,7 +1,7 @@
 {
   "entries": [
     {
-      "entry_sig": "SAAcPSfOswVzAqrAsicN5WcTxUvLOhhuIJGK+QonltIHxJPjYf2vAJi0aJgTnsWavN8gI3pFwunwE7kNlO80Ag==",
+      "entry_sig": "6bSOoR1BLbeAscGcsZh+Ea+pyNV8jzapX0RpOTafJwlTeStpYxsu1K10QWuF5tvdMwsYVzyNwiQidc1cB9/0Cg==",
       "epoch": 1,
       "generated_at": 1790400000,
       "op_summary": "genesis:seed-backbone-init",
@@ -24,7 +24,7 @@
       ]
     },
     {
-      "entry_sig": "zrIG2uedWdqtFSRAOVk8GM4KXzDlogUCkVJjDKB920OrndXMpfY8vp25pcPnHsPdfQfwA0rXOGTSzpMGTFr8AA==",
+      "entry_sig": "N00oH0dLhv11jRZyrEZIhEeBk7Q3Oo5v64JQUKi1CoQ4ygd04NexEogj1RnXZLgga5ZBQi8nlPxuDpFO74MLDg==",
       "epoch": 2,
       "generated_at": 1790800000,
       "op_summary": "admit:ftx_seed_alpha_v4",
@@ -47,7 +47,7 @@
       ]
     },
     {
-      "entry_sig": "R/dIvrUFdaAuPr28p1NDAntykalj8GPn6MvkZoTdnQBr5JpkI8bdsSNfM1/GdfpXC652BKwG6ZdQyvVrLRJJAQ==",
+      "entry_sig": "5igS3nfWylOXtRuMsl9QnV0P156W8pyL1V7sQ0TqOP7V+fcQOu+0jymDwFoOoJw4ga3sZVaOeizotqk2DLB6CA==",
       "epoch": 3,
       "generated_at": 1791200000,
       "op_summary": "admit:ftx_seed_eu_v4",
@@ -70,7 +70,7 @@
       ]
     },
     {
-      "entry_sig": "PPRnYbxWDA3lupedqb7uuOb/JltZ7Cea976UcLSK/dE0zTLq7hw9khv8TxukYUY8ttHM8qVzsvx47StSUhp0Ag==",
+      "entry_sig": "rlC5cdhjvQs2ICwN2jIFXihviGTACqTpa8el/t1BYHZnOXN6AjY5EtqvmyKc2vA9gN3VHFBz67gPSu5tuN0ZDw==",
       "epoch": 4,
       "generated_at": 1791600000,
       "op_summary": "admit:ftx_seed_apac_v4",
@@ -93,7 +93,7 @@
       ]
     },
     {
-      "entry_sig": "wRQOPkUHdroFG0dl7H4NpH9z4m8Sld9vq5o9vOQn2tFb7bMKxJUPiEx9QqiexcheNvgCg4MJvqPcDHcMVonyAA==",
+      "entry_sig": "mTo3dN99kTT9sWTDQRm6XX8Qx/fqF2/qEWgbVWa+IBOjqMWNE/v56aHfy4sXyQyI6OOVy9jXJBMlr49iJNIoAw==",
       "epoch": 5,
       "generated_at": 1792000000,
       "op_summary": "rotate:ftx_seed_alpha_v4:kv2",
@@ -116,7 +116,7 @@
       ]
     },
     {
-      "entry_sig": "hzRhxjDbUSMDY0vzQmVhs7zCmfPz6FQKKhdVOYswLPJ8gCupwTvT6ikONygCzVp+Qf5++QqWKwCRh/BM44WSAQ==",
+      "entry_sig": "PBJjgFezSGj24xFJHF1IOZbUwNc9MSLGSrj7mxDZzhA7yCEsv13c0tm7+d6uARvhHF5TekUyg8FcK1aARDE0BA==",
       "epoch": 6,
       "generated_at": 1792400000,
       "op_summary": "admit:ftx_9r0k3d7m2x8p4q1w6z5v",
@@ -139,7 +139,7 @@
       ]
     },
     {
-      "entry_sig": "RCVJMo3SKa3fiUXiI8s3SMswOhZrwhdTDUtfROewDUEFBNe00EIAmnwYYMoxoob+mkNZ65VlIb4fi+E1vhsbBw==",
+      "entry_sig": "8O1g1U2BzeU/DAwAlPuGEF15NiKMAf8xNrpqdmL8rxmwtVFbP0wcT/mCXWeo12mq0A62Hw2JABM4Qmf+8RFLAg==",
       "epoch": 7,
       "generated_at": 1792800000,
       "op_summary": "update:quota-policy-v4.1",
@@ -162,7 +162,7 @@
       ]
     },
     {
-      "entry_sig": "6qsT2j1KIbyR/FgazP2sTMDtTjGboyLgkhFRLWbVpaD9PbYBMz0q9tmqcF+4Y4LN7wvNl3QgJYdX1eZySbZZAg==",
+      "entry_sig": "1s1enr05REHxpuoxuW3lk8DfStBfYaG0SMp7xJONYz5KejcOqYGv7XISh+OLvS62P76gb6cHGG1Gruui+5TqAQ==",
       "epoch": 8,
       "generated_at": 1793200000,
       "op_summary": "admit:ftx_qhcbs47r5g4f0w37j9x0",
@@ -185,7 +185,7 @@
       ]
     },
     {
-      "entry_sig": "US5sGv+u+YricBN54D7Bb7hBWCqGHMuXWpQ8n9DecldWWd5zHMvG7tD3GMhI7NynP+Xest6R7fiSHKqmkZJXBA==",
+      "entry_sig": "16l6KEv2kAWWWVRamxkz9+4Oyr0ppS6ZGgjjaFmXhxbQ4U8Q3dampQUGG0BuCMtA+XuDHKcXI6GobLC+iagwBg==",
       "epoch": 9,
       "generated_at": 1793600000,
       "op_summary": "admit:ftx_ytw1zg8g68p3am2bkvs8",
@@ -208,7 +208,7 @@
       ]
     },
     {
-      "entry_sig": "1N8rwO3XHqhdoV4lMf+L/WMFeZMaxK2RCjA32VXx6wPNlquj7c3991eRRe6sDqLQt3jKVzxjVntlDbVcghA+BA==",
+      "entry_sig": "lk0YKqV+rzDyL+CuFKi/QB8dO9DemSSbBVDkYazEnqaAqX8E6fXiVLe1iDUp3fm7M3cHKOca9JUeUK8W1U7QBA==",
       "epoch": 10,
       "generated_at": 1794000000,
       "op_summary": "admit:ftx_x3r0tkvf86mazvqnwyfy",
@@ -231,7 +231,7 @@
       ]
     },
     {
-      "entry_sig": "7dq/s0lc58Ym9YB0Aegz00onHkBzxm2bEKmjTM8jlpcHEf6RL0ok9ivyNBT+zRmNxfhTT+HGfABJMOq5kSe4Cw==",
+      "entry_sig": "0re+qrVpK7+mwFlKUMs2G5YiGE2dpv9gBBLXNeuYP1nbhfN2FEA5Akcf2ulBAohiyn2u2oK7BHn84g7U5yqZDA==",
       "epoch": 11,
       "generated_at": 1794400000,
       "op_summary": "revoke:ftx_9r0k3d7m2x8p4q1w6z5v",
@@ -254,7 +254,7 @@
       ]
     },
     {
-      "entry_sig": "tjmNtq6SuXp50hb7TtIzKMSvVhSNbe9psob1pXMCCLL5/poGvQlc8JZqUy6dwbfCyWRY0srhkkslQIOrqZkADg==",
+      "entry_sig": "aYcBxcVkRB+1cy/Khal3pix6eSMZjd3jTdUfLvTzeaRbCIt2uGSV+hJSQx1OW4qVWYp9JCdFkhiBIobzB1NpBg==",
       "epoch": 12,
       "generated_at": 1796003600,
       "op_summary": "checkpoint:3-active-seeds-1-revoked",
@@ -279,8 +279,8 @@
   ],
   "head_epoch": 12,
   "head_registry_hash": "f4aa6f56cc8301df9e8aee7fbf92d6177063f6cc36af7e4de8c8230d5c698765",
-  "official_ed25519_pub": "1bBSs9Lun+FP1Dl427VNkjNyo/h9t2MipXuBNutSCpM=",
-  "official_release_key_fp": "SHA256:X6y/SvcN6UuuEEOtAAHwTkO63V+5dAsIvbJokjYs6k8=",
+  "official_ed25519_pub": "mX5WRLYV73ppLM2k5t9DZtqSB58GlrItWdiu4HJMySc=",
+  "official_release_key_fp": "SHA256:s8diHkv3wVKhSxvoB+SNb3IJaZ7BNMVEsxtyt/uFTD0=",
   "v": 4,
   "witness_quorum": 2
 }

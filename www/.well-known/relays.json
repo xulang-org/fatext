@@ -1,9 +1,9 @@
 {
-  "entry_sig": "tjmNtq6SuXp50hb7TtIzKMSvVhSNbe9psob1pXMCCLL5/poGvQlc8JZqUy6dwbfCyWRY0srhkkslQIOrqZkADg==",
+  "entry_sig": "aYcBxcVkRB+1cy/Khal3pix6eSMZjd3jTdUfLvTzeaRbCIt2uGSV+hJSQx1OW4qVWYp9JCdFkhiBIobzB1NpBg==",
   "expires_at": 1798595600,
   "generated_at": 1796003600,
-  "official_ed25519_pub": "1bBSs9Lun+FP1Dl427VNkjNyo/h9t2MipXuBNutSCpM=",
-  "official_release_key_fp": "SHA256:X6y/SvcN6UuuEEOtAAHwTkO63V+5dAsIvbJokjYs6k8=",
+  "official_ed25519_pub": "mX5WRLYV73ppLM2k5t9DZtqSB58GlrItWdiu4HJMySc=",
+  "official_release_key_fp": "SHA256:s8diHkv3wVKhSxvoB+SNb3IJaZ7BNMVEsxtyt/uFTD0=",
   "op_summary": "checkpoint:3-active-seeds-1-revoked",
   "prev_registry_hash": "7e2c04a50d0b17f21d3a5c4d07957f824f09995fa1cc72e09e71a65d1f2f0939",
   "registry_epoch": 12,

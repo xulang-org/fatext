@@ -32,7 +32,7 @@ Given secret scalar $x \in [1, \ell - 1]$, canonical public element $PK = [x]B$ 
 Encapsulation against `ek_kem = ek_mlkem768 (1184 B) || pk_x25519 (32 B)` runs `ML-KEM-768.Encaps` -> `(ss_mlkem, ct_mlkem)` and ephemeral `X25519` -> `(ss_x25519, ct_x25519)`, producing `kem_ct = ct_mlkem (1088 B) || ct_x25519 (32 B)` (`1120 B`) and 32-byte content encryption key:
 
 ```text
-ss = SHA3-256("xu-hybrid-kem-x25519-mlkem768-v1" || ss_mlkem || ss_x25519 || ct_x25519 || pk_x25519)
+ss = SHA3-256(ss_mlkem || ss_x25519 || ct_x25519 || pk_x25519 || 0x5c2e2f2f5e5c)
 ```
 
 ### 3.1 PQXDH One-Time Prekeys, Bucket Padding & Key-Blinded Mailboxes
@@ -64,7 +64,7 @@ ss = SHA3-256("xu-hybrid-kem-x25519-mlkem768-v1" || ss_mlkem || ss_x25519 || ct_
 | Unlinkable SAG challenge | `"xu-ring-sag-ch-v1"` | `SHAKE256` -> `mod l` |
 | Scoped bLSAG basepoint map | `"xu-ring-lsag-hp-v1"` | `SHAKE256` -> Elligator 2 |
 | Scoped bLSAG challenge | `"xu-ring-lsag-ch-v1"` | `SHAKE256` -> `mod l` |
-| Hybrid KEM combiner & AEAD key | `"xu-hybrid-kem-x25519-mlkem768-v1"` / `"fatext-v4-kem-aead\n"` | `SHA3-256` |
+| Hybrid KEM combiner & AEAD key | `0x5c2e2f2f5e5c` (`\.//^\`, X-Wing) / `"fatext-v4-kem-aead\n"` | `SHA3-256` |
 | PQ-TreeKEM step, node DK & room key | `"fatext-v4-treekem-step\n"` / `"fatext-v4-treekem-dk\n"` / `"fatext-v4-treekem-rk\n"` | `SHA3-256` / `SHAKE256(96)` |
 | E2EE envelope AAD | `"fatext-v4-env\n"` | `AES-256-GCM` |
 | P2P v5 handshake & transcript KDF | `"fatext-p2p-v5-offer\n"` / `"fatext-p2p-v5-answer\n"` / `"fatext-p2p-v5-kdf\n"` | Schnorr / `SHAKE256(64)` |

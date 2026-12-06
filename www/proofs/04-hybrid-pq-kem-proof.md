@@ -2,9 +2,9 @@
 
 `crypto/kem` combines [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) over $R_q = \mathbb{Z}_{3329}[X]/(X^{256}+1)$ with [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) via the X-Wing-style combiner:
 
-$$K = H(\text{DST} \parallel K_{\text{ml}} \parallel K_{\text{x}} \parallel CT_{\text{x}} \parallel PK_{\text{x}})$$
+$$K = H(K_{\text{ml}} \parallel K_{\text{x}} \parallel CT_{\text{x}} \parallel PK_{\text{x}} \parallel \text{XWingLabel})$$
 
-where $H = \text{SHA3-256}$ ([NIST FIPS 202](https://csrc.nist.gov/pubs/fips/202/final)) and $\text{DST} = \text{"xu-hybrid-kem-x25519-mlkem768-v1"}$.
+where $H = \text{SHA3-256}$ ([NIST FIPS 202](https://csrc.nist.gov/pubs/fips/202/final)) and $\text{XWingLabel} = \texttt{0x5c2e2f2f5e5c}$ (`\.//^\`, per `draft-connolly-cfrg-xwing-kem`).
 
 ## 1. Why Ciphertext Context Binding Matters
 
