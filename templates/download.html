@@ -16,7 +16,7 @@ Ed25519 Pub: <span class="wt-out">$official_pub_b64</span>
 Static Sums: <a href="/dl/SHA256SUMS">/dl/SHA256SUMS</a> (<a href="/dl/SHA256SUMS.sig">.sig</a>)
 CLI Binaries: <a href="https://github.com/xulang-org/fatext-cli/releases">github.com/xulang-org/fatext-cli/releases</a></pre>
   <p class="help-p">
-    <strong>Scope &amp; Key Notice:</strong> <code>/dl/SHA256SUMS</code> (+ <code>.sig</code>) authenticates the static protocol specifications, JSON test vectors, and relay registry bundle published on <code>fatext.com</code>; prebuilt <code>fatext-cli</code> archives and their binary checksums are distributed from the <a href="https://github.com/xulang-org/fatext-cli/releases"><code>fatext-cli</code> releases page</a>. The fingerprint above is the deterministic dev/bootstrap anchor used by CI until production cold-key cutover (<code>--production</code>).
+    <strong>Scope &amp; Key Notice:</strong> <code>/dl/SHA256SUMS</code> (+ <code>.sig</code>) authenticates the static protocol specifications, JSON test vectors, and relay registry bundle published on <code>fatext.com</code>; prebuilt <code>fatext-cli</code> archives and their binary checksums are distributed from the <a href="https://github.com/xulang-org/fatext-cli/releases"><code>fatext-cli</code> releases page</a>. The fingerprint above pins the production cold Ed25519 release signing key verified by <code>install.sh</code>, npm <code>postinstall</code>, Homebrew formula generation, and <code>fatext update</code>.
   </p>
 </div>
 
