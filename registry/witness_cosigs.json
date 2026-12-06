@@ -1,0 +1,173 @@
+{
+  "entries": {
+    "1": [
+      {
+        "cosig": "LiqD4OySvuj0FNlAK2rnX1MMJMmL1VBP2BBkG7pEjDJHTEoW4Hdv36vByD6nKc8Mvnhoz1M6bSGl3QEjpCDLCA==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "ILoCW76O26RdqnHXhBe3qjtZotLG5j9lzqesWZ48kYqRsipHPnBb+s2vgiRKHm48tCvPO2vHonlpncReNS6+Dw==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "gM+lbDVmGrEXXqz4nYy/AtnAJa0vbYbG17h0tzRHy+naQLAKo0qxLZ8A2N98rM6o+ZODKDWoIjhKzfrWmhfrDQ==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "10": [
+      {
+        "cosig": "P9lloSfZTrIBlKq7V180C8ukOaAEtEtdfWfuZwB8YTgMI1A7i37xmxsDvL+8ldubVX2KRTryzXibd0IrqN9XCA==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "IL/c0TxE3WGx1a+ZblEX2czV+u6YRb0EuwEm+8EMdJKTZoprDoAKBzYiyQ3HZ1QYZiTft5zCJOJEOMU2DlU3Bw==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "JDLRy6RBYnzAb/x2FFwhdSKQunsyGrtqcSBJIe3Xg+0dkAulyNLujlOBGZ6vZYcAvBWM/TovPdY0jIDhQJCuDg==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "11": [
+      {
+        "cosig": "1X+eSWsBCINFbbLGcVo3UTCOor/ISApTr/xlS3uHpLp2xRd/++YkDZTqwaQUBJzfn0IEYyrQ5yA0TBYCz79CBw==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "K+zWyUc+uKqQCGZe1KYAZBTpSfLt4V8zUMKpxwitP3JiWbNTgu4Jl5NrZcjIHdD/fA2cw3y/kF5PoAUiqLdfBA==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "xmdsD3pFZWveGqbPq38pRUXDX2taZmB3WyU65HcbAy1KAT5oEPMRFY/FLcHaRse8eIkxqq6fBXuDgNqseui+AA==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "12": [
+      {
+        "cosig": "y0WTYu9mKP/bu/4oeE5C1EC7gGqxCdjUQMXSCB5tgU4cf39QF0y5z+NAYQj2xR5FomSjmu6Uaf3UP5kIAZnyCw==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "0g5hMP7IJsCzU6KFjGmua2ARZQbRL5Hs+Jz3jfaAa5bJy+cTHU3ELXderZPySSQcQsvwTidnkFapAeGGj9vPBQ==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "uTG3lNB3ICOU1/ftIWTcvXV5nXXUMY68KQ8oKgLaltpp9sRvXHqF3NmJJCyuDwBW2spWvpi+2ffYzFnYDIUlCQ==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "2": [
+      {
+        "cosig": "P95KG6OuayrtmyQzlaE65tqCODwrAFggU5l7fLecJ7ebZAk18SacScqxcedDww5mrU22CsGKm0MpsAbLzrdKDg==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "1oDlu93xafMTW98WXypOkJEOyelZjg7kWAvRIyCQ+klyLqfy//kPSXC1qjMXfY1TDdRx2dkgB4t3TVYVCqDfDQ==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "NTaJwK9Wm7y+hSQ39ZkwnsEfrBhCceP4bEX0NjcZUQAB5VcsCh6BhKbgjX7gt6b9F78Ru+eM+77YB9ZhoQUJBQ==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "3": [
+      {
+        "cosig": "Ft3WeBijcrKJ6n6zZFPuEKt7pl+TQ7slxxHjUGl7E+b2gv+hFC0mrNL+rOVmIfBl7mi2LtR4RRZYUWQlo6fLCg==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "nPudmK66KreYAHdsD13aROXT6qV72Q7/esoBK5ZXNds4UkWhwf2cyxxqSgkevUtj/94ZWBdV+u43IBUixd8nDA==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "qQ4ul5uX5Y/4jA0/vylw/1TxW7aSbUXWMkWAMHK/YAhD+VcYowHD4Pk25++N6DrTENDarjEHKJYjz2I2ib/aCg==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "4": [
+      {
+        "cosig": "Ges8kCCa/Ug5SSwAZ8dYnUBO3OpAZK9Su0zB7trqRNI+ldwj4+yEnFIpR6Ueb7OMqgmVA47YzqjM86cBBtgHBg==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "9N33x+mZYM1dHVZLZIgcmkvnS8zeRG6fvnUSEgF8qQdT/auIJXc+LFFM2mHrPALeQQ/puPcvbl94Kr3TSTMsAA==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "sOTMvx/VHhKXaoSAHDWUrNTn3MzorxffwF3U2nCxDY8BjJJSoM5Eu3eAN6cwv6BBOaNj61jJVRlOuamviBE1Aw==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "5": [
+      {
+        "cosig": "dBcfWpgzIliNZEiAZdauAwrdKO3u+K/Ie5P7MNTiicK64MSsKv2O8GTfEbO5fJJwzM7MXq/i1scKzWd0xZ5QAg==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "6F1BCTXMlEcDjWMwSb4y01rb4SxHo2EheHZGvJWHYFNcF2aPDkiAVqEmzpFmTbklEXceaEakSxOwxdl02DrHCA==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "+YHFtpNl9vIrwHl/q0RazKJtE/NqVLXdsRlZRb1cosPcalIOrIALIaZBtu0yOapCTLuuPyrieMTLFAF3jBdGAQ==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "6": [
+      {
+        "cosig": "3RtxjmMxjvhGDH9JMbApPUeuAqIZvfj4lMxi/rwe6oraP8byJch9Ql74m7ERY8ZvtuSsSp1SdQsdcNHOBfqlAQ==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "I1N1DMGHaaGN93Kw2UgqOX4nTDXZ2O2HSk3Mr/t1PfWdUuV7mFijaA7moiB6IEAmbK2pwVPHCwG6wHsX0HNMAQ==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "2v7h9cmfp0HC2Z9c1pDuPiOVjvLZPoDFbDbUgiGybMtAzK+kNABii9ihT33nvxYVwT1RMZcUZFYesJZNvWGmDA==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "7": [
+      {
+        "cosig": "VY64F3VMTqcVqtmC1UObA6vh5CvZt6NMD/2tVJ5CrMrR+afBd3Z+B7CAmZzGbOoIQdXSrHValBVjDCo4z1EDCQ==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "u6yq7GYLO1lBPoluGAU2WJKM+SQpZ/jZD3yY9cxm+XKviCxX9zowlkgKGJiwP0xXSw4gYUO8v2tDMwjq0yL0CA==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "RRfmbf4wDuS2/OTeJPBfUHhUs9DkUJC8yTLCpDpCLX/cmaVUoCMAemlc9Ctt2dk0lZixENKHvJF1C+zSY37BAg==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "8": [
+      {
+        "cosig": "6fM7ZZaxrrgYX/afEWzSsPG7OToRW8BZK+MzEWsOQPkR4RjO44gZI2SMt0q5iYUMAiYqERiraOoLZQx3qs2/BQ==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "gBURrscxYYMLk1b0QAZxSerm4EOkvAF4+MCPbQdwdMzbKGn7bXa7kzPRU5tu0aDTKB63TxBi5S/NuPxkRDnhDQ==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "pxOVi+bgbRoH36eAM1WNha1lAgzYKdaCesclvovI3/Si4oV8r87M0SzDahns9FPuQR6EM264dmG3wbclINDoDg==",
+        "witness_id": "witness-3"
+      }
+    ],
+    "9": [
+      {
+        "cosig": "FEMPfT45+0dDodb7HOY6YTLNDRaQLSAyfs53zL7F4VcUg9DurH433mJ+SusBZxRM1YVDDkymXAPJ5+eCxbY8DQ==",
+        "witness_id": "witness-1"
+      },
+      {
+        "cosig": "jUiMCxgbb9gHNPriJ/E1b3e/44V/uM7Es37DD0fQspdjC+yUB/oLZkSIHqKauodRS0zemnhEBV/vtOJG4A/iCQ==",
+        "witness_id": "witness-2"
+      },
+      {
+        "cosig": "J2NEKt+dhbPxyoCbw5muPFmM82k+lWPfglTENmwD+sRXg1JzpgzQx6Ad1tVWot3Fw39u7QpAXtftIHDnM+pmDA==",
+        "witness_id": "witness-3"
+      }
+    ]
+  },
+  "v": 4
+}

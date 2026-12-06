@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -18,6 +20,22 @@ from v4_crypto_ref import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_pinned_official_pub(registry_dir: Path) -> tuple[bytes, str] | None:
+    key_path = registry_dir / "official_key.json"
+    if not key_path.is_file():
+        return None
+    doc = json.loads(key_path.read_text(encoding="utf-8"))
+    pub_b64 = str(doc.get("official_ed25519_pub", "")).strip()
+    expected_fp = str(doc.get("official_release_key_fp", "")).strip()
+    pub32 = base64.b64decode(pub_b64, validate=True)
+    if len(pub32) != 32:
+        raise ValueError(f"{key_path} official_ed25519_pub must decode to 32 bytes")
+    actual_fp = ed25519_fingerprint(pub32)
+    if actual_fp != expected_fp:
+        raise ValueError(f"{key_path} official_release_key_fp mismatch: {actual_fp} != {expected_fp}")
+    return pub32, actual_fp
 
 
 def load_seed(seed_file: Path | None = None, *, production: bool = False) -> bytes:
@@ -84,24 +102,69 @@ def main() -> int:
     args = ap.parse_args()
 
     production = args.production or os.environ.get("FATEXT_PRODUCTION", "").strip().lower() in ("1", "true", "yes")
+    if args.verify:
+        env_hex = os.environ.get("FATEXT_OFFICIAL_KEY_SEED_HEX", "").strip()
+        pinned = None
+        if args.seed_file is None and not env_hex:
+            pinned = load_pinned_official_pub(ROOT / "registry")
+        if pinned is not None:
+            pub32, fp = pinned
+        else:
+            try:
+                seed = load_seed(args.seed_file, production=production)
+            except ValueError as exc:
+                print(f"FAIL key load: {exc}", file=sys.stderr)
+                return 1
+            pub32 = ed25519_pubkey_from_seed(seed)
+            fp = ed25519_fingerprint(pub32)
+        pub_b64 = base64.b64encode(pub32).decode("ascii")
+
+        relays_path = args.www / ".well-known" / "relays.json"
+        chain_path = args.www / ".well-known" / "relays-chain.json"
+        fatext_path = args.www / ".well-known" / "fatext.json"
+        sums_path = args.www / "dl" / "SHA256SUMS"
+
+        r_ok = verify_signed_file(relays_path, pub32, b"fatext-v4-relays-registry\n")
+        c_ok = verify_signed_file(chain_path, pub32, b"fatext-v4-relays-chain\n")
+        s_ok = verify_signed_file(sums_path, pub32, b"fatext-v4-release-sums\n")
+        if not (r_ok and c_ok and s_ok):
+            print(f"FAIL static signature check: relays={r_ok}, chain={c_ok}, sums={s_ok}", file=sys.stderr)
+            return 1
+
+        for meta_path in (fatext_path, relays_path, chain_path):
+            meta_doc = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta_doc.get("official_ed25519_pub") != pub_b64 or meta_doc.get("official_release_key_fp") != fp:
+                print(f"FAIL official key metadata mismatch in {meta_path}", file=sys.stderr)
+                return 1
+
+        for line in sums_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            digest_hex, rel_path = line.split(None, 1)
+            rel_path = rel_path.lstrip("*")
+            target_file = args.www / rel_path
+            if not target_file.is_file():
+                print(f"FAIL missing file listed in SHA256SUMS: {rel_path}", file=sys.stderr)
+                return 1
+            actual_hex = hashlib.sha256(target_file.read_bytes()).hexdigest()
+            if actual_hex != digest_hex:
+                print(f"FAIL SHA256SUMS mismatch for {rel_path}: {actual_hex} != {digest_hex}", file=sys.stderr)
+                return 1
+
+        from verify_relay_registry import load_witness_pubkeys, verify_transparency_chain_entries
+        witness_pubs, quorum = load_witness_pubkeys(ROOT / "registry")
+        chain_doc = json.loads(chain_path.read_text(encoding="utf-8"))
+        verify_transparency_chain_entries(chain_doc["entries"], pub32, witness_pubs=witness_pubs, quorum=quorum)
+
+        print(f"OK static signatures verified ({fp})")
+        return 0
+
     try:
         seed = load_seed(args.seed_file, production=production)
     except ValueError as exc:
         print(f"FAIL key load: {exc}", file=sys.stderr)
         return 1
-    pub32 = ed25519_pubkey_from_seed(seed)
-    fp = ed25519_fingerprint(pub32)
-
-    if args.verify:
-        r_ok = verify_signed_file(args.www / ".well-known" / "relays.json", pub32, b"fatext-v4-relays-registry\n")
-        c_ok = verify_signed_file(args.www / ".well-known" / "relays-chain.json", pub32, b"fatext-v4-relays-chain\n")
-        s_ok = verify_signed_file(args.www / "dl" / "SHA256SUMS", pub32, b"fatext-v4-release-sums\n")
-        if not (r_ok and c_ok and s_ok):
-            print(f"FAIL static signature check: relays={r_ok}, chain={c_ok}, sums={s_ok}", file=sys.stderr)
-            return 1
-        print(f"OK static signatures verified ({fp})")
-        return 0
-
     _, fp = sign_all(args.www, seed)
     print(f"OK signed static artifacts with {fp}")
     return 0

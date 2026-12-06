@@ -13,8 +13,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from build_site import build_site
-from sign_static_artifacts import load_seed, verify_signed_file
-from v4_crypto_ref import DEFAULT_OFFICIAL_ED25519_SEED, ed25519_pubkey_from_seed, jcs_bytes
+from sign_static_artifacts import load_pinned_official_pub, load_seed, verify_signed_file
+from v4_crypto_ref import DEFAULT_OFFICIAL_ED25519_SEED, ed25519_fingerprint, ed25519_pubkey_from_seed, jcs_bytes
 from verify_relay_registry import (
     build_transparency_chain,
     load_and_verify_registry,
@@ -308,6 +308,8 @@ def check_negative_registry_guards() -> None:
         pass
 
     # 4. Tampered relays.json bytes must fail Ed25519 signature verification
+    from verify_relay_registry import load_witness_pubkeys
+    witness_pubs, quorum = load_witness_pubkeys(ROOT / "registry")
     seed = load_seed(None)
     pub32 = ed25519_pubkey_from_seed(seed)
     with tempfile.TemporaryDirectory() as tmp_s:
@@ -316,7 +318,7 @@ def check_negative_registry_guards() -> None:
         assert verify_signed_file(tmp_www / ".well-known" / "relays.json", pub32, b"fatext-v4-relays-registry\n")
         assert verify_signed_file(tmp_www / ".well-known" / "relays-chain.json", pub32, b"fatext-v4-relays-chain\n")
         chain_doc = json.loads((tmp_www / ".well-known" / "relays-chain.json").read_text(encoding="utf-8"))
-        head_ent = verify_transparency_chain_entries(chain_doc["entries"], pub32)
+        head_ent = verify_transparency_chain_entries(chain_doc["entries"], pub32, witness_pubs=witness_pubs, quorum=quorum)
         rel_doc = json.loads((tmp_www / ".well-known" / "relays.json").read_text(encoding="utf-8"))
         assert rel_doc["registry_hash"] == BUILTIN_REGISTRY_HASH
         assert rel_doc["registry_hash"] == head_ent["registry_hash"]
@@ -326,14 +328,14 @@ def check_negative_registry_guards() -> None:
         broken_entries = copy.deepcopy(chain_doc["entries"])
         broken_entries[5]["prev_registry_hash"] = "f" * 64
         try:
-            verify_transparency_chain_entries(broken_entries, pub32)
+            verify_transparency_chain_entries(broken_entries, pub32, witness_pubs=witness_pubs, quorum=quorum)
             raise AssertionError("accepted broken prev_registry_hash chain")
         except ValueError:
             pass
 
         # 6. Split-view equivocation at pinned epoch must raise ERR_REGISTRY_EQUIVOCATION
         try:
-            verify_transparency_chain_entries(chain_doc["entries"], pub32, pinned_epoch=12, pinned_hash="a" * 64)
+            verify_transparency_chain_entries(chain_doc["entries"], pub32, pinned_epoch=12, pinned_hash="a" * 64, witness_pubs=witness_pubs, quorum=quorum)
             raise AssertionError("accepted split-view equivocated chain")
         except ValueError as exc:
             assert "ERR_REGISTRY_EQUIVOCATION" in str(exc)
@@ -342,7 +344,7 @@ def check_negative_registry_guards() -> None:
         under_quorum = copy.deepcopy(chain_doc["entries"])
         under_quorum[-1]["witness_cosigs"] = under_quorum[-1]["witness_cosigs"][:1]
         try:
-            verify_transparency_chain_entries(under_quorum, pub32)
+            verify_transparency_chain_entries(under_quorum, pub32, witness_pubs=witness_pubs, quorum=quorum)
             raise AssertionError("accepted under-quorum witness_cosigs")
         except ValueError as exc:
             assert "ERR_WITNESS_QUORUM" in str(exc)
@@ -351,6 +353,57 @@ def check_negative_registry_guards() -> None:
         rj = tmp_www / ".well-known" / "relays.json"
         rj.write_bytes(rj.read_bytes() + b" ")
         assert not verify_signed_file(rj, pub32, b"fatext-v4-relays-registry\n")
+
+
+def check_committed_www_matches_sources(committed_www: Path, built_www: Path) -> None:
+    if not committed_www.is_dir():
+        raise AssertionError(f"missing committed static site directory: {committed_www}")
+    committed_files = {p.relative_to(committed_www).as_posix() for p in committed_www.rglob("*") if p.is_file()}
+    built_files = {p.relative_to(built_www).as_posix() for p in built_www.rglob("*") if p.is_file()}
+    if committed_files != built_files:
+        missing = sorted(built_files - committed_files)
+        extra = sorted(committed_files - built_files)
+        raise AssertionError(f"committed www/ file set mismatch: missing={missing}, extra={extra}")
+
+    dev_pub32 = ed25519_pubkey_from_seed(DEFAULT_OFFICIAL_ED25519_SEED)
+    dev_fp = ed25519_fingerprint(dev_pub32)
+    import base64
+    dev_pub_b64 = base64.b64encode(dev_pub32).decode("ascii")
+    pinned = load_pinned_official_pub(ROOT / "registry")
+    if pinned is not None:
+        pinned_pub32, pinned_fp = pinned
+        pinned_pub_b64 = base64.b64encode(pinned_pub32).decode("ascii")
+    else:
+        pinned_fp = dev_fp
+        pinned_pub_b64 = dev_pub_b64
+
+    for rel in sorted(built_files):
+        cf = committed_www / rel
+        bf = built_www / rel
+        if rel in {
+            ".well-known/fatext.json",
+            ".well-known/relays.json",
+            ".well-known/relays.json.sig",
+            ".well-known/relays-chain.json",
+            ".well-known/relays-chain.json.sig",
+            "dl/SHA256SUMS",
+            "dl/SHA256SUMS.sig",
+        }:
+            continue
+        if rel.endswith(".html"):
+            expected_html = (
+                bf.read_text(encoding="utf-8")
+                .replace(dev_fp, pinned_fp)
+                .replace(dev_pub_b64, pinned_pub_b64)
+            )
+            actual_html = cf.read_text(encoding="utf-8")
+            if actual_html != expected_html:
+                raise AssertionError(f"committed HTML out of sync with sources: {rel}")
+        else:
+            if cf.read_bytes() != bf.read_bytes():
+                raise AssertionError(f"committed static artifact out of sync with sources: {rel}")
+
+    check_internal_links_and_rendered_html(committed_www)
 
 
 def main() -> int:
@@ -374,6 +427,7 @@ def main() -> int:
         if d1 != d2:
             raise AssertionError("non-deterministic static site build output")
         check_internal_links_and_rendered_html(w1)
+        check_committed_www_matches_sources(ROOT / "www", w1)
 
         # Validate all emitted JSON files parse cleanly
         for jf in sorted(w1.rglob("*.json")):
