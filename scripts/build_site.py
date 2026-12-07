@@ -182,7 +182,7 @@ def _build_into_dir(
     official_pub_b64 = base64.b64encode(pub32).decode("ascii")
 
     spec_entries, spec_list_html, protocol_md_text = _render_doc_group(
-        root_dir / "specs", out_dir, "specs", "fatext v4.1 Spec",
+        root_dir / "specs", out_dir, "specs", "fatext v4.2 Spec",
         base_tpl, doc_tpl, site_origin, official_fp,
         "# fatext v4.1 — Combined Wire Protocol & Homeserver Specification\n",
     )
@@ -190,11 +190,11 @@ def _build_into_dir(
         out_dir / "specs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Wire Specifications — fatext v4.1",
-            description="Clean-slate fatext v4.1 wire and federated Homeserver specifications.",
+            title="Wire Specifications — fatext v4.2",
+            description="Clean-slate fatext v4.2 wire and federated Homeserver specifications.",
             canonical_path="/specs/", active_nav="/specs/", official_fp=official_fp,
             content=list_tpl.substitute(
-                crumb="specs", heading="Wire Specifications (fatext v4.1)",
+                crumb="specs", heading="Wire Specifications (fatext v4.2)",
                 subtitle="Normative clean-slate wire formats, federated Human + AI Agent Homeserver protocols, and state convergence rules.",
                 items=spec_list_html,
             ),
@@ -202,7 +202,7 @@ def _build_into_dir(
     )
 
     proof_entries, proof_list_html, combined_proofs_text = _render_doc_group(
-        root_dir / "proofs", out_dir, "proofs", "fatext v4.1 Proof",
+        root_dir / "proofs", out_dir, "proofs", "fatext v4.2 Proof",
         base_tpl, doc_tpl, site_origin, official_fp,
         "# fatext v4.1 — Formal Security Proofs & Bounds\n",
     )
@@ -210,8 +210,8 @@ def _build_into_dir(
         out_dir / "proofs" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Formal Security Proofs — fatext v4.1",
-            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.1.",
+            title="Formal Security Proofs — fatext v4.2",
+            description="Formal cryptographic reductions and probabilistic bounds for fatext v4.2.",
             canonical_path="/proofs/", active_nav="/proofs/", official_fp=official_fp,
             content=list_tpl.substitute(
                 crumb="proofs", heading="Formal Security Reductions & Bounds",
@@ -228,7 +228,7 @@ def _build_into_dir(
         out_dir / "registry" / "policy" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title=f"{p_title} — fatext v4.0", description=p_sum,
+            title=f"{p_title} — fatext v4.2", description=p_sum,
             canonical_path="/registry/policy/", active_nav="/relays/", official_fp=official_fp,
             content=doc_tpl.substitute(
                 section_href="/relays/", section_title="relays", slug="policy",
@@ -250,8 +250,8 @@ def _build_into_dir(
         out_dir / "vectors" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Deterministic Test Vectors — fatext v4.0",
-            description="Cross-language JSON test vectors for fatext v4.0.",
+            title="Deterministic Test Vectors — fatext v4.2",
+            description="Cross-language JSON test vectors for fatext v4.2.",
             canonical_path="/vectors/", active_nav="/vectors/", official_fp=official_fp,
             content=list_tpl.substitute(
                 crumb="vectors", heading="Deterministic JSON Test Vectors",
@@ -363,8 +363,8 @@ def _build_into_dir(
         out_dir / "relays" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="Signed Public Relay Registry — fatext v4.0",
-            description="Cold-key-cosigned public seed & community relays for fatext v4.0.",
+            title="Signed Public Relay Registry — fatext v4.2",
+            description="Cold-key-cosigned public seed & community relays for fatext v4.2.",
             canonical_path="/relays/", active_nav="/relays/", official_fp=official_fp,
             content=relays_tpl.substitute(
                 registry_epoch=str(registry_epoch),
@@ -383,7 +383,7 @@ def _build_into_dir(
         out_dir / "dl" / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title=f"Downloads & Release Verification (v{cli_version}) — fatext v4.0",
+            title=f"Downloads & Release Verification (v{cli_version}) — fatext v4.2",
             description="Verify Ed25519-signed fatext-cli single-binary Peer + Seed releases.",
             canonical_path="/dl/", active_nav="/dl/", official_fp=official_fp,
             content=dl_tpl.safe_substitute(
@@ -398,8 +398,8 @@ def _build_into_dir(
         out_dir / "index.html",
         _wrap_base(
             base_tpl, site_origin=site_origin,
-            title="fatext v4.1 — Federated Human + AI Agent Social & Post-Quantum Mesh",
-            description="Pure static protocol specification, formal security proofs, and Ed25519-signed trust anchor for fatext v4.1.",
+            title="fatext v4.2 — Federated Human + AI Agent Social & Post-Quantum Mesh",
+            description="Pure static protocol specification, formal security proofs, and Ed25519-signed trust anchor for fatext v4.2.",
             canonical_path="/", active_nav="", official_fp=official_fp,
             content=home_tpl.safe_substitute(
                 registry_epoch=str(registry_epoch),
