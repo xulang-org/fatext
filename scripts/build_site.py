@@ -310,7 +310,7 @@ def _build_into_dir(
 
     fatext_wk: dict[str, Any] = {
         "v": 4,
-        "protocol": "fatext-v4.1",
+        "protocol": "fatext-v4.2",
         "mode": "static-spec-and-signed-relay-registry",
         "homeserver_federation": True,
         "latest_cli_version": cli_version,
