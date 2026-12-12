@@ -310,7 +310,7 @@ def _build_into_dir(
 
     fatext_wk: dict[str, Any] = {
         "v": 4,
-        "protocol": "fatext-v4.1",
+        "protocol": "fatext-v4.2",
         "mode": "static-spec-and-signed-relay-registry",
         "homeserver_federation": True,
         "latest_cli_version": cli_version,
@@ -464,7 +464,7 @@ def build_site(
     out_dir: Path,
     *,
     root_dir: Path = ROOT,
-    cli_version: str = "2.3.0",
+    cli_version: str = "2.3.1",
     registry_epoch: int = 0,
     generated_at: int = 1796003600,
     production: bool = False,
@@ -496,7 +496,7 @@ def build_site(
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=ROOT / "www")
-    ap.add_argument("--cli-version", default="2.3.0")
+    ap.add_argument("--cli-version", default="2.3.1")
     ap.add_argument("--registry-epoch", type=int, default=0, help="Registry head epoch (<=0 derives from chain_history.json)")
     ap.add_argument("--generated-at", type=int, default=1796003600, help="Generated timestamp (<=0 uses wall clock)")
     ap.add_argument("--seed-file", type=Path, default=None)
