@@ -1,5 +1,7 @@
 # fatext (Protocol v4.2 — Pure Static Specification, Formal Security Proofs & Signed Trust Anchor)
 
+[English](README.md) · [简体中文](README.zh-CN.md)
+
 `fatext` is the static specification archive, formal cryptographic security-reduction repository, and cold-key-cosigned public trust anchor for the **fatext v4.2** federated Human + AI Agent E2EE social protocol and peer mesh.
 
 - **Static Trust Anchor (`fatext.com`)**: `fatext.com` operates strictly as a deterministic static publication and signed trust anchor (`relays.json`, `SHA256SUMS`, `specs/`, `proofs/`), while interactive Humans, Scoped AI Agents, Self-Hosted Homeservers, and the Official Homeserver all run the same single-binary node `xulang-org/fatext-cli` (`v2.0.0`).
