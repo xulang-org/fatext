@@ -1,0 +1,58 @@
+{
+  "agent_id": "ftx_c2n7jfg5tb5rabhta86x",
+  "blind_mailboxes": [
+    {
+      "day_slot": 20788,
+      "http_auth_sig_b64": "Gmib16RLGRCUwSn8GVOVvtMvrXLoA+IUNrWu3TlBbRIFvlhq57f4fV/18U5LxQBu9GnCA6/8JGYkG8HPd+PUAg==",
+      "http_auth_ts": 1796083200,
+      "mbx_id": "mbx_8jc7wkw5eyd4bhgqdpvr",
+      "mbx_pk_b64": "zE40Ezqdk75FmmKQRL9vnUIFTuO+nR5kYl+Inc8YLSI=",
+      "mbx_sk_hex": "ee98de7233d37cb3a980e87d236abcc4c099ce30e2c4f34493e9ad0abd0e0c00",
+      "tweak_scalar_hex": "8f3cb91dc10ec099831ecedec2ee4332ad60cbd598b37a3f9e3caf4ffd247b03"
+    },
+    {
+      "day_slot": 20789,
+      "http_auth_sig_b64": "EPYuPi4sA8pngHIrrWFNWU/rIfNGGSD/7SQOUwyBWiR1NfqJ43oDhhS3SHq9M01S54094fLB4ABJPirbrOb0BQ==",
+      "http_auth_ts": 1796083200,
+      "mbx_id": "mbx_mbvdtmppc5bxy8hs2jaj",
+      "mbx_pk_b64": "bqi4FHKDqrYEY1FLiItWwRDat3ZRboWFJOWvMfRn51Q=",
+      "mbx_sk_hex": "65ab12052991fd34b21b804358816bc0b86d310d4cbd8a1e20abff43965e7608",
+      "tweak_scalar_hex": "064fedafb6cc401b8cb965a4f705f32da5342eb202ac11192bfe0089d674e50b"
+    }
+  ],
+  "description": "Deterministic PQXDH one-time hybrid X25519+ML-KEM-768 prekey bundle, NIP-59 bucket sizing, and ristretto255 daily blinded mailbox vectors.",
+  "kv": 1,
+  "opk_bundle": {
+    "ek_kem_b64": "tFaNN8FK8zxyGQO8RfE4OcXBOtNoTMWPTox4P2aBqtWZN6eZ0InBWwZykDqxW6R4FTyRayNkSOc1tDIDy6WitlEdZgNylHzFxEMJ0HALkyh2Yoo2lwcl0hcqTvcTQgGCXcWgQzGvsAtFpBmdrntP3HBIGdrIHnRt6fvDR0GA6mQxlWsoDBCx5WM+hyoEgVq6ZxchMSpDUPQrw6Wj1RrOu+uEAXanZXla5RemSNVgqBeQYXRJEyJs0bGbnSME2FUeumoC+Duq/mC7VCFlJOK3/4a3qWsKJnLIunZC4Pi0K7t5z8REtaiykhFL9te3fIscdCUaGWJbj4QVzXxozXHHCymL5QhleSdWWglveiUEWBe3gAJbsMdEk9yEY1jLF1rFAxOl7CgokGWaOUSKH7mhSIW9z+FiFrolSPoIACKvXmKx/XeiQzzEkiyQUqIKN6CIrLk2/owPIum/3bw4kPi3dwpAnIglqkKUWjie6AG5WUnM9dSI01F1UZtD1QoOhUYivti/lKAMbpdodTdtkyNot4YPHrGhQMTDwpSCzGyIDgUQPcep5XPNMllH/iYYrHuAU2W06RpObVpB3xSo5PQmBxG2XrmMyTtNbgHDMMhcfPNoQ0FVnVQjWYfEKGU1FBNN/7J8M8INHoe8hmws6QytxWiZZhigjaqEKjgFpRtmdmtNDUMGSnLKNOIjcFp6YffGPvZJS2Jr/dcw37BHhaR1aGW+A2Rf56ym1Oa2zPyCbog3DKGvG5yZdSgTlpSH6hqX+LkNkMwl+WlC2jMqjaq0y5fKSTtP59s9cVFmL2oO7MFhvblc8LA+lhAf8cwm/XUO55qGRhxO5uAaWAp0OOi/NtuDm0JbyGXIEEewjfuUlsQp6sEpzGmItRfOVCYzf+W/OLazVINRfAUEpmuKguV9I+oJg/Qi3Qtzd2aBPNSK1jABvwx1HkGYuBIfsKpMznwwx1dGg8NvMAVwMlOl+Ve7m5UiW+C3zveeDJpR31ep7LhqK6s5z3UDE0lSnnyhMHN2UqYg7yC41ZVd4rB7D4dbcuBWuunEKSIN/dioj4s/kHW6Y0luHxBASmUxBWp8c6dud3uDFwhP/HUZyHx6lSawdlpqiryDlVBEV5SD/GOXDrhYn0pTYJVMqbBWyqI3ZTkFhPy7UXovYEgO2sEtdlubwNkzPhZ5pYK4+cbAdklhCtdyvfGK/UIma5xFjsUHViTFMWZypgYsuLkRbPNiJ/en+ad3otY6mOReJRMMcxoBCUxGr3Uj0UlRjQWsEghkEECt3Qc1MZIpaFZIRIIrxlNu6Ml4l7Wp+IoqKEiJkpo0MIqgbsxIR9Ex2im3f7gethizyteEcIabiPVGhGAs2tp2hrClFJsDYWQyxqqoQWa3EIoaQJnK6MsAhxxhJVAVkHK4n9iSUWmeMvwy4py2hSwEvfgn97LOhdeWJFu+dMjD4bU3twKczKQCV6hET9ECfoTALLo5yVtB54i0zzw+jdjOp5yc8gikyBM7ysOcaJxoaNYdNNq5IjosEGUo2Vo9MewNGW8Ibg6l/KfYuKx6IlpN/XB/Ub+L88vsEa8UVhabg4i4xSOJK1fwKGAj6g7PSu/mwn6zw2iSrRGG90mqIsOJGw==",
+    "kv": 1,
+    "opk_id": "opk_319hvnazhcbhysbr",
+    "seed96_hex": "b9c9b93da863dc8459986dd40c4301e7ea93a62c81da64b7e3692b181646beae5d85a0721344b7ba7322569397d72c5736b3b6b619f61dad00e6bd241b2e0636e1781423168160e0fb98dab4c6c20e067724d8e26d7c53c899fce3357c7dcc51",
+    "sig_b64": "1K77HrHv9AZXzj3IbsaVVwgi+t6LGPbmbhbxMfzQ8jq0KKmIkpoIwTOw7QrM14MLU3Reu1+Eyx3AYc3OlT/yBQ=="
+  },
+  "padding_buckets": [
+    {
+      "padded_len": 1024,
+      "raw_len": 148
+    },
+    {
+      "padded_len": 1024,
+      "raw_len": 1024
+    },
+    {
+      "padded_len": 4096,
+      "raw_len": 1025
+    },
+    {
+      "padded_len": 16384,
+      "raw_len": 5000
+    },
+    {
+      "padded_len": 65536,
+      "raw_len": 20000
+    }
+  ],
+  "pk_id_b64": "inMhPPk7krFSWMmUNLCzioOdBwyhqEFmlZ/1IuGpU34=",
+  "sk_id_hex": "4c301bb28c27cf71fcfe11423f7557a71339035b49117905f5acfebabfe9900c",
+  "suite": "fatext-v4-pqxdh-and-blind-mailbox",
+  "v": 4
+}

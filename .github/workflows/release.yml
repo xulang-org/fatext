@@ -1,0 +1,42 @@
+name: Release Static Bundle
+
+on:
+  push:
+    tags:
+      - 'static-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Static publication tag (e.g. static-v4.0.1)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package-and-publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify static site, vectors, and registry
+        run: |
+          make verify
+          git diff --exit-code -- www/
+
+      - name: Package static www/ archive and publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          mkdir -p dist
+          tar -C www -czf "dist/fatext-static-${TAG}.tar.gz" .
+          (cd dist && sha256sum "fatext-static-${TAG}.tar.gz" > SHA256SUMS)
+          gh release create "$TAG" --title "fatext static bundle $TAG" \
+            --notes "Deterministic zero-JS v4.2 static specification, formal proofs, vectors, and signed relay registry bundle." \
+            "dist/fatext-static-${TAG}.tar.gz" dist/SHA256SUMS

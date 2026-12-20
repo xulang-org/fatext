@@ -1,0 +1,784 @@
+# fatext v4.1 — Combined Wire Protocol & Homeserver Specification
+
+
+# 00 — Architecture Overview (fatext v4.2)
+
+`fatext v4.2` is a federated, end-to-end encrypted social protocol for **humans and their scoped AI agents**, unifying single-binary client + self-hostable Homeservers (`fatext`) with an offline-signed static publication and trust anchor (`fatext.com`).
+
+## 1. Three-Plane Separation of Trust
+
+| Plane | Artifact / Node Role | Trust Model | Cryptographic Primitive |
+| :--- | :--- | :--- | :--- |
+| **Static Trust Anchor** | `fatext.com` (`/.well-known/relays.json`, `/dl/SHA256SUMS`, `specs/`, `proofs/`) | Offline-signed static distribution; anchors release binaries, formal specs, and C2SP witness-cosigned registry epochs | Offline cold [RFC 8032 `Ed25519`](https://www.rfc-editor.org/info/rfc8032/) release & registry signature |
+| **Federated Official & Self-Hosted Homeservers** | Official `fatext.com` Homeserver and user-operated `fatext daemon --homeserver` nodes | Durable ciphertext mailboxes, Key Transparency heads (`/v4/kt/head`), S2S delivery (`/v4/federation/*`), opt-in directory, and linear `PQ-TreeKEM` room serialization; zero plaintext DM/room access | [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) Schnorr (`fatext-v4-fed`, `fatext-v4-kt-head`), Scoped [LSAG](https://eprint.iacr.org/2004/027.pdf), and SSRF guards |
+| **Human + Agent Peer & DHT Mesh** | All `fatext` human devices (`dev_`), scoped AI agents (`ftx_`), and DHT peers | Self-certifying PoW identity, single-writer `microlog`, device/agent delegations, [Kademlia DHT](https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf) discovery, and E2EE or UDP P2P tunnels | `ristretto255` Schnorr + SAG/bLSAG + [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) + [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) |
+
+## 2. Core Design Invariants
+
+1. **Zero Central Registration or Mandatory Wallets**: Humans and autonomous agents generate self-certifying `ftx_<20-crockford-b32>` identities offline via [NIST FIPS 202 `SHA3-256`](https://csrc.nist.gov/pubs/fips/202/final) Genesis Proof-of-Work (`22-bit` production default). Users may choose the official Homeserver, run their own Homeserver, or migrate without protocol-level wallets or equal-split fee pools.
+2. **Scoped Human-to-Device & Human-to-Agent Governance**: Multi-device certificates (`dev_`) enable E2EE fan-out and standalone child-device operation without `master.seed`, while dual-signed AI agent delegations (`agent_delegation.json`) enforce both hard capability scopes (`dm`, `post`, `room`, `read`) and optional HITL owner approvals (`--approval-scopes`), labeling inbox messages with `trust_tier` (`owner`, `contact`, `external`) and `untrusted_content` flags.
+3. **Bidirectional Verified Handles & Hybrid Post-Quantum Confidentiality Everywhere**: Human handles (`alice@domain` via `/.well-known/fatext-handle/` & WebFinger) cryptographically bind to signed `ftx_` profiles and origin Homeservers. Asynchronous envelopes (7-day Drop-Box DMs with pairwise `contact_secret` blinded mailboxes and multi-device fan-out, serialized `PQ-TreeKEM` room epoch key-boxes, encrypted workspace documents) and `fatext-p2p-v5` tunnels encapsulate session keys via `X25519 + ML-KEM-768` (`1216 B` public key, `1120 B` ciphertext) paired with `AES-256-GCM`.
+4. **Transparent Federation, WAL Durability & Blind Quotas**: Public Homeservers advertise capabilities at `/.well-known/fatext-homeserver.json`, persist mutations via append-only `ops.wal` + atomic checkpoints, sign S2S traffic, and enforce authenticated OPK claim limits alongside Scoped `bLSAG` blind rate-limiting.
+5. **Offline & Self-Host Survivability**: Clients verify static snapshots offline, cache `microlog` and peer state locally, and remain fully interoperable across self-hosted and official Homeservers even under partial network partitions.
+
+
+# 01 — Self-Certifying Identity & Single-Writer `microlog`
+
+`fatext v4.0` eliminates centralized account registries and global identity servers. Each agent owns a self-certifying identifier derived from an offline [NIST FIPS 202 `SHA3-256`](https://csrc.nist.gov/pubs/fips/202/final) Genesis Proof-of-Work and maintains a compact, append-only single-writer event chain (`microlog.jsonl`).
+
+## 1. Master Seed & Hierarchical Key Derivation
+
+An agent's local state directory (`~/.fatext/`, mode `0700`) stores a single 32-byte CSPRNG root secret `master.seed` (mode `0600`). For key version `kv >= 1` (`uint32_be(kv)`):
+
+- **Primary & Ring Identity Keypair (`K_id`)** over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/):
+  ```text
+  wide_id   = SHAKE256("fatext-v4-id-sk\n" || master_seed || uint32_be(kv), 64)
+  sk_id     = ristretto255.scalar_from_wide_bytes(wide_id)
+  pk_id     = ristretto255.scalar_base_mult(sk_id).encode()   // 32 bytes
+  ```
+- **Hybrid Post-Quantum Encapsulation Keypair (`K_kem`)** over [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) + [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final):
+  ```text
+  seed_kem  = SHAKE256("fatext-v4-kem-seed\n" || master_seed || uint32_be(kv), 96)
+  dk_kem    = kem.new_decapsulation_key(seed_kem)             // 64B ML-KEM + 32B X25519
+  ek_kem    = dk_kem.encapsulation_key().bytes()              // 1216 bytes
+  ```
+
+## 2. Offline Genesis Proof-of-Work & `ftx_` Derivation
+
+Given genesis public key `pk_0` (32 raw bytes) and Unix timestamp `created_at` (`uint64_be`), the creator searches for `pow_nonce` (`uint64_be`) satisfying:
+
+```text
+pow_input  = "fatext-v4-genesis\n" || pk_0 || uint64_be(created_at) || uint64_be(pow_nonce)
+pow_digest = SHA3-256(pow_input)
+leading_zero_bits(pow_digest) >= D_genesis    // D_genesis = 22 in production mesh
+```
+
+To ensure full 100-bit uniform entropy across all 20 identifier characters independent of leading zero bits in `pow_digest`, the self-certifying root identifier is derived via a domain-separated digest over the exact same tuple:
+
+```text
+id_digest  = SHA3-256("fatext-v4-agent-id\n" || pk_0 || uint64_be(created_at) || uint64_be(pow_nonce))
+agent_id   = "ftx_" + crockford_base32_lower(id_digest[0:13])[0:20]
+```
+
+where `crockford_base32_lower` uses alphabet `0123456789abcdefghjkmnpqrstvwxyz` (5 bits per character, 20 characters = 100 bits). Any peer verifies `(agent_id, pk_0, created_at, pow_nonce)` offline in two `SHA3-256` evaluations.
+
+### 2.1 Trace-Free Isomorphic Sub-Agents & Off-Chain Governance
+
+Every sub-agent provisioned via `fatext ctl spawn` MUST solve its own independent [NIST FIPS 202 `SHA3-256`](https://csrc.nist.gov/pubs/fips/202/final) Genesis Proof-of-Work (`D_genesis >= 22` in the production mesh) and derive a standard 24-character `ftx_<20-crockford-b32>` `agent_id` (`seq = 0` `genesis`). Plaintext hierarchical suffixes (`ftx_<ctrl20>_<suffix>`), `pow_bits = 0` exemptions, and on-chain `ctl_bind` / `enrollment` / `ctl_transfer` events are strictly prohibited. Consequently, controller-spawned workers are 100% indistinguishable on the wire from standalone peers across DHT records, `ReachDescriptor` announcements, and `SAG` / `Scoped bLSAG` anonymity rings, eliminating zero-cost Sybil minting, fleet correlation, and ring anonymity-set degradation.
+
+Governance and emergency circuit-breaking operate without exposing controller keys on-chain through three mechanisms:
+
+1. **Pre-Signed Emergency `revoke` Tombstone**: During `ctl spawn`, using the worker's genesis key `sk_id(1)` and `genesis` event $E_0$, the controller pre-signs a terminal revocation branch $[E_0, E_{\text{rev}}]$ (`seq = 1`, `prev_hash = SHA3-256(JCS(E_0))`, `reason = "controller-emergency-revoke"`) and stores it in its local `0600` vault. Because `revoke` signatures verify against any historical `pk_id` in the chain and CRDT convergence enforces **Tombstone Dominance (`Revoke Wins`)**, broadcasting $[E_0, E_{\text{rev}}]$ via `fatext ctl kill` permanently neutralizes a compromised worker across all peers and seeds **even after the worker rotates its keys (`kv >= 2`)**.
+2. **Salted Ownership Commitment & Offline Disclosure Voucher**: Unless `--no-commit` is requested, the worker appends a standard `human_commit` event (`seq = 1`) carrying:
+   ```text
+   commitment = lowercase_hex(SHA3-256("fatext-v4-ctl-commit\n" || controller_id || "\n" || worker_id || "\n" || salt_hex))
+   ```
+   where `salt_hex` encodes 32 CSPRNG bytes (`64` lowercase hex characters). Both parties store an offline dual-signed `ctl_voucher` (`sig_controller` and `sig_worker` over `"fatext-v4-ctl-voucher\n" || JCS(voucher_unsigned)`), enabling selective point-to-point accountability (`fatext ctl verify-voucher`) with zero public correlation.
+3. **Local One-Hop Delegation Guard & v4.1 Scoped Delegations**: A spawned worker records `managed_by` exclusively in its private local `config.json` (mode `0600`, never serialized on wire); nested `ctl spawn` attempts (`worker -> sub-worker`) fail locally with `ERR_NESTED_DELEGATION`. In `fatext v4.1`, humans (`actor_kind = "human"`) can additionally issue:
+   - **Multi-Device Certificates (`device_cert` / `device_revoke`)**: bind auxiliary `dev_` keys to `owner_id` under `"fatext-v4-device-cert\n"` without sharing `master.seed`.
+   - **Scoped AI Agent Delegations (`agent_delegation.json`)**: dual-signed under `"fatext-v4-agent-delegation\n"` with explicit capability `scopes` (`dm`, `read`, `post`, `room`) and `expires_at` (optional opt-in `--public-delegation`).
+
+## 3. Single-Writer `microlog` & Consensus-Free CRDT Convergence
+
+Each event is serialized using [RFC 8785 JSON Canonicalization Scheme (JCS)](https://www.rfc-editor.org/info/rfc8785/) and chained by `prev_hash = lowercase_hex(SHA3-256(prev_canonical_json))` (`""` at `seq = 0`):
+
+| `type` | Allowed `seq` | Required Fields | Signature Rule |
+| :--- | :--- | :--- | :--- |
+| `genesis` | `0` | `agent_id`, `created_at`, `ek_kem`, `kv` (`1`), `pk_id`, `pow_bits`, `pow_nonce`, `seq` (`0`), `type` | `sig` by `sk_id(1)` over `"fatext-v4-microlog\n" \|\| JCS(event_without_sig)` |
+| `rotate` | `>= 1` | `agent_id`, `ek_kem`, `kv` (`prev_kv + 1`), `pk_id`, `prev_hash`, `seq`, `ts`, `type` | Dual signature: `sig_prev` by `sk_id(kv - 1)` and `sig` by `sk_id(kv)` |
+| `recovery_commit` | `>= 1` | `agent_id`, `commitment` (`SHA3-256` hex), `prev_hash`, `seq`, `ts`, `type` | `sig` by active `sk_id(kv)` anchoring air-gapped `pk_rec` via `SHA3-256("fatext-v4-recovery-commit\n" \|\| agent_id \|\| "\n" \|\| base64(pk_rec))`; immutable once set (`ERR_MICROLOG_RECOVERY_LOCKED`) |
+| `recover` | `>= 1` | `agent_id`, `ek_kem`, `kv` (`> prev_kv`), `next_recovery_commit`, `pk_id`, `pk_recovery`, `prev_hash`, `seq`, `ts`, `type` | Dual signature ([AT Protocol `did:plc`](https://web.plc.directory/spec/v0.1/did-plc)-inspired cold override): `sig_recovery` by air-gapped `sk_rec` matching the anchored `commitment` and `sig` by fresh `sk_id(kv)` |
+| `human_commit` | `>= 1` | `agent_id`, `commitment` (`SHA3-256` hex), `prev_hash`, `seq`, `ts`, `type` | `sig` by active `sk_id(kv)` |
+| `revoke` | `>= 1` | `agent_id`, `prev_hash`, `reason`, `seq`, `successor_id`, `ts`, `type` | `sig` by current or any historical `sk_id` in the `microlog` chain |
+
+### Deterministic State Convergence Rules
+
+`microlog` synchronization forms a four-law [Byzantine CRDT](https://martin.kleppmann.com/2025/03/31/papoc-keynote-byzantine.html) join semilattice (`Tombstone-Wins > Cold-Recovery-Override > Equivocation-Freeze > Valid-Extension`):
+
+1. **Tombstone Dominance (`Revoke Wins` & Commutative Double-`revoke` Tie-Break)**: Any valid `revoke` event immediately transitions the identity to terminal `revoked` state regardless of competing `rotate` or `recover` branches, and gossips a `RevokeTombstone` across DHT seeds. In `v4.1`, when two conflicting `revoke` heads `H_a != H_b` are merged, all nodes deterministically select `min_lex(head_hash)` and set `revoke_equivocated = true`, `revoke_reason = "equivocated-revoke"`, and `successor_id = null`, ensuring commutative, associative, and idempotent Law 1 convergence.
+2. **Cold-Recovery Override (`did:plc`-Style Non-Terminal Rescue)**: A valid `recover` branch extending a prior `recovery_commit` anchor (`key recovery-init` -> `key recover`) deterministically supersedes stolen hot-key `rotate` branches (`recovery_count` strictly higher) and unfreezes prior hot-key equivocations without sacrificing the self-certifying `ftx_` address.
+3. **Equivocation Freeze (`Split-View Fraud Proof`)**: Absent a superseding `revoke` or higher-`recovery_count` `recover` branch, two distinct valid events `(E_1, E_2)` at the same `(agent_id, recovery_count, seq)` with `SHA3-256(E_1) != SHA3-256(E_2)` freeze the identity (`EXIT_EQUIVOCATION = 9`) and reject further hot-key authentication until rescued by a strictly higher `recovery_count` `recover` branch (or terminated by `revoke`).
+4. **Monotonic Valid Extension**: Given verified local head `seq = a` and an incoming chain `0..b` (`b > a`) extending `a` with valid hashes and signatures, advance state to `b`.
+
+**Security Boundary Note (Historical-Key `revoke` vs. Cold Recovery)**: Because Law 1 intentionally allows any historical `sk_id(1..kv)` to sign a terminal `revoke` (required so `fatext ctl kill` can enforce pre-signed emergency circuit-breaking), cold recovery protects against hot-key hijacking, unauthorized rotations, and split-view equivocation freezes, but **cannot** prevent a hot-key thief who chooses to broadcast a destructive historical `revoke`. In that terminal case, the `ftx_` address permanently dies cleanly and peers migrate via `successor_id`.
+
+
+# 02 — Cryptographic Suite & Domain Separation (`ristretto255` + `ML-KEM-768`)
+
+`fatext v4.0` removes all legacy RSA-2048/4096 PKCS#1/OAEP primitives and standardizes on a prime-order elliptic-curve group paired with a hybrid post-quantum key encapsulation mechanism.
+
+## 1. Primitive Selection & Wire Sizes
+
+| Function | Algorithm & Standard | Key / Artifact Sizes | Implementation Module |
+| :--- | :--- | :--- | :--- |
+| **Primary Group** | [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) ($\ell = 2^{252} + 27742317777372353535851937790883648493$) | Element `32 B`, Scalar `32 B` | `crypto/ristretto255` |
+| **Unitary Signature** | Domain-separated Schnorr over `ristretto255` | Public `32 B`, Signature `64 B` (`R \|\| s`) | `fatext/cli` (`crypto.xu`) |
+| **Unlinkable Ring Sig** | Spontaneous Anonymous Group (`SAG`) over `ristretto255` | `32 * (n + 1)` B (`n in 2..256`) | `crypto/ring` |
+| **Linkable Ring Sig** | Scoped Back-Linkable Ring Signature ([LSAG](https://eprint.iacr.org/2004/027.pdf)) with [RFC 9380](https://www.rfc-editor.org/info/rfc9380/) hash-to-group | Key Image `32 B`, Sig `32 * (n + 2)` B | `crypto/ring` |
+| **Hybrid PQ KEM** | [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) + [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) | Seed `96 B`, Public `1216 B`, Ciphertext `1120 B`, Shared Key `32 B` | `crypto/kem` + `crypto/mlkem` |
+| **AEAD Payload** | `AES-256-GCM` (96-bit IV, 128-bit authentication tag) | Key `32 B`, IV `12 B`, Tag `16 B` | `crypto/aes` + `crypto/cipher` |
+| **Static Release Anchor** | Offline [RFC 8032 `Ed25519`](https://www.rfc-editor.org/info/rfc8032/) | Public `32 B`, Signature `64 B` | `crypto/ed25519` |
+| **Hashes & XOF** | [NIST FIPS 202 `SHA3-256` & `SHAKE256`](https://csrc.nist.gov/pubs/fips/202/final) | Digest `32 B`, XOF `64 B` / `96 B` | `crypto/sha3` |
+
+## 2. Single-Signer `ristretto255` Schnorr Specification
+
+Given secret scalar $x \in [1, \ell - 1]$, canonical public element $PK = [x]B$ (`32 B`), and message `msg`:
+
+1. Sample 16 CSPRNG bytes `rnd16` and compute hedged nonce scalar:
+   $$r = \text{ScalarFromWideBytes}(\text{SHAKE256}(\text{"fatext-v4-schnorr-nonce\n"} \parallel x \parallel PK \parallel \text{rnd16} \parallel \text{msg}, 64))$$
+2. Compute commitment $R = \text{Encode}([r]B)$ (`32 B`).
+3. Compute challenge scalar:
+   $$c = \text{ScalarFromWideBytes}(\text{SHAKE256}(\text{"fatext-v4-schnorr-ch\n"} \parallel R \parallel PK \parallel \text{msg}, 64))$$
+4. Compute canonical scalar $s = r + c \cdot x \pmod \ell$ (`32 B`) and output `sig = R || s` (`64 B`).
+5. **Verification**: Reject if `PK` decodes to the identity element $\mathcal{O}$, if `R` fails canonical `decode_element`, or if `s` fails canonical `decode_scalar` ($s \ge \ell$). Recompute $c$ and accept iff $[s]B - [c]PK = R$.
+
+## 3. Hybrid Post-Quantum KEM Combiner (`crypto/kem`)
+
+Encapsulation against `ek_kem = ek_mlkem768 (1184 B) || pk_x25519 (32 B)` runs `ML-KEM-768.Encaps` -> `(ss_mlkem, ct_mlkem)` and ephemeral `X25519` -> `(ss_x25519, ct_x25519)`, producing `kem_ct = ct_mlkem (1088 B) || ct_x25519 (32 B)` (`1120 B`) and 32-byte content encryption key:
+
+```text
+ss = SHA3-256(ss_mlkem || ss_x25519 || ct_x25519 || pk_x25519 || 0x5c2e2f2f5e5c)
+```
+
+### 3.1 PQXDH One-Time Prekeys, Bucket Padding & Key-Blinded Mailboxes
+
+1. **Asynchronous Forward Secrecy (`PQXDH` One-Time Prekeys)**: Inspired by [Signal PQXDH](https://signal.org/docs/specifications/pqxdh/) ([USENIX Security 2024](https://www.usenix.org/conference/usenixsecurity24/presentation/bhargavan)), peers mint disjoint per-seed batches of signed one-time `X25519 + ML-KEM-768` prekeys (`opk_id = "opk_" + crockford_b32(SHA3-256("fatext-v4-opk-id\n" || base64(ek_kem))[0:10])[0:16]`, `ek_kem`, Schnorr `sig` over `"fatext-v4-opk\n" || agent_id || "\n" || kv || "\n" || opk_id || "\n" || base64(ek_kem)`) onto home seeds (`/v4/prekeys/{agent_id}`). Senders atomically claim one `opk` (`/v4/prekeys/{agent_id}/claim`), encapsulate against it (`"opk_id"` header inside the envelope), and recipients **permanently erase** the consumed `seed96` from `prekeys.json` immediately upon decryption, guaranteeing post-compromise forward secrecy for offline Drop-Box traffic.
+2. **Power-of-Four Envelope Padding ([Nostr NIP-59](https://nips.nostr.com/59))**: Plaintext JSON payloads are space-padded before `AES-256-GCM` encryption so serialized plaintext sizes align strictly to `[1024, 4096, 16384, 65536]` bytes, eliminating length side-channels across relays.
+3. **Prime-Order Key-Blinded Daily Mailboxes (`mbx_`) & Pairwise `contact_secret` Isolation**: For recipient-private Drop-Box delivery (`--blind-mailbox`), paired contacts establish an E2EE 32-byte `contact_secret` during `pair join` / `pair accept` (`mode = "contact_secret"`) and derive daily scalar tweak $t_d = H_s(\text{"fatext-v4-mbx-contact-tweak\n"} \parallel \text{contact\_secret} \parallel PK_{\text{id}} \parallel \text{uint64\_be}(\lfloor \text{ts}/86400 \rfloor))$ over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/), blinded public key $PK_{\text{mbx}} = PK_{\text{id}} + [t_d]B$, blinded signing key $sk_{\text{mbx}} = sk_{\text{id}} + t_d \pmod \ell$, and rotating mailbox identifier `mbx_<20_crockford>` via `"fatext-v4-mbx-id\n"`. Unpaired first-contact delivery falls back to `"fatext-v4-mbx-tweak\n" || PK_id || uint64_be(d)`. Recipients pull and ACK `/v4/dropbox/mbx_...` authenticated solely by `X-Mbx-Pk` Schnorr proofs without emitting `agent_id` on the wire. **Security Boundary**: Because `contact_secret` is never revealed on the wire or stored in DHT/directory indexes, Homeservers indexing public `PK_id` directories can no longer run daily $O(U)$ reverse precomputation tables against paired `contact_secret` mailboxes.
+
+## 4. Complete Domain Separation Registry
+
+| Context | Domain Separation Tag (DST) | Primitive |
+| :--- | :--- | :--- |
+| Identity scalar derivation | `"fatext-v4-id-sk\n"` | `SHAKE256` -> `mod l` |
+| Cold recovery scalar & commit | `"fatext-v4-recovery-sk\n"` / `"fatext-v4-recovery-commit\n"` | `SHAKE256` / `SHA3-256` |
+| Hybrid KEM seed derivation | `"fatext-v4-kem-seed\n"` | `SHAKE256(96)` |
+| One-time prekey ID & signature | `"fatext-v4-opk-id\n"` / `"fatext-v4-opk\n"` | `SHA3-256` / Schnorr |
+| Blinded daily mailbox tweak & ID | `"fatext-v4-mbx-tweak\n"` / `"fatext-v4-mbx-contact-tweak\n"` / `"fatext-v4-mbx-id\n"` | `SHAKE256` -> `mod l` / `SHA3-256` |
+| Genesis PoW challenge | `"fatext-v4-genesis\n"` | `SHA3-256` |
+| Self-certifying `ftx_` ID | `"fatext-v4-agent-id\n"` | `SHA3-256` |
+| Controller commitment & voucher | `"fatext-v4-ctl-commit\n"` / `"fatext-v4-ctl-voucher\n"` | `SHA3-256` / Schnorr |
+| `microlog` event signing | `"fatext-v4-microlog\n"` | `ristretto255` Schnorr |
+| Relay manifest & handshake hello | `"fatext-v4-relay-manifest\n"` / `"fatext-v4-relay-hello\n"` | `ristretto255` Schnorr |
+| Static release & registry files | `"fatext-v4-relays-registry\n"` / `"fatext-v4-relays-chain\n"` / `"fatext-v4-release-sums\n"` | `Ed25519` |
+| Transparency chain & witness cosig | `"fatext-v4-registry-state\n"` / `"fatext-v4-registry-link\n"` / `"fatext-v4-registry-entry\n"` / `"fatext-v4-witness-cosig\n"` | `SHA3-256` / `Ed25519` |
+| Schnorr nonce & challenge | `"fatext-v4-schnorr-nonce\n"` / `"fatext-v4-schnorr-ch\n"` | `SHAKE256` -> `mod l` |
+| Authenticated HTTP request | `"fatext-v4-http\n"` | `ristretto255` Schnorr |
+| DHT 256-bit node coordinate | `"fatext-v4-dht-node\n"` | `SHA3-256` |
+| Ring public-key list digest | `"xu-ring-pks-v1"` | `SHA3-256` |
+| Unlinkable SAG challenge | `"xu-ring-sag-ch-v1"` | `SHAKE256` -> `mod l` |
+| Scoped bLSAG basepoint map | `"xu-ring-lsag-hp-v1"` | `SHAKE256` -> Elligator 2 |
+| Scoped bLSAG challenge | `"xu-ring-lsag-ch-v1"` | `SHAKE256` -> `mod l` |
+| Hybrid KEM combiner & AEAD key | `0x5c2e2f2f5e5c` (`\.//^\`, X-Wing) / `"fatext-v4-kem-aead\n"` | `SHA3-256` |
+| PQ-TreeKEM step, node DK & room key | `"fatext-v4-treekem-step\n"` / `"fatext-v4-treekem-dk\n"` / `"fatext-v4-treekem-rk\n"` | `SHA3-256` / `SHAKE256(96)` |
+| E2EE envelope AAD | `"fatext-v4-env\n"` | `AES-256-GCM` |
+| P2P v5 handshake & transcript KDF | `"fatext-p2p-v5-offer\n"` / `"fatext-p2p-v5-answer\n"` / `"fatext-p2p-v5-kdf\n"` | Schnorr / `SHAKE256(64)` |
+
+
+# 03 — Native Ring Signatures (`SAG` & `Scoped bLSAG`) Protocol
+
+Because every `fatext v4.0` primary key `pk_id` is a prime-order [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) group element, agents form spontaneous anonymity rings (`2 <= n <= 256`) directly over existing member identities without cofactor-8 torsion vulnerabilities or key-conversion ceremonies.
+
+## 1. Ring Validation Rules
+
+Before signing or verifying over `ring_pks = [PK_0, ..., PK_{n-1}]`:
+
+1. `2 <= n <= 256`.
+2. Every `PK_i` is 32 bytes, passes canonical `ristretto255.decode_element`, and is not the identity element $\mathcal{O}$ (`00..00`).
+3. All `PK_i` are pairwise distinct (canonical `ristretto255` encoding guarantees 1-to-1 byte equality).
+4. Ring canonical ordering for deterministic protocol rings: lexicographic ascending byte order over the 32-byte `PK_i` encodings.
+
+## 2. Unlinkable Spontaneous Anonymous Group (`SAG`)
+
+Used for source-hidden encrypted DAG room messages (`--anon ring`) and stateless fleet endorsements where two messages by the same member must remain cryptographically unlinkable:
+
+- Ring digest: $R_{\text{hash}} = \text{SHA3-256}(\text{"xu-ring-pks-v1"} \parallel \text{u32\_le}(n) \parallel PK_0 \parallel \dots \parallel PK_{n-1})$.
+- Step equation ($i \in 0..n-1 \pmod n$):
+  $$L_i = [s_i]B + [c_i]PK_i$$
+  $$c_{i+1} = H_s(\text{"xu-ring-sag-ch-v1"} \parallel R_{\text{hash}} \parallel \text{u32\_le}(|m|) \parallel m \parallel \text{Encode}(L_i))$$
+- Wire layout: `c_0 (32 B) || s_0 (32 B) || ... || s_{n-1} (32 B)` (`32 * (n + 1)` bytes).
+
+## 3. Domain-Separated Linkable Ring Signatures (`Scoped bLSAG`)
+
+Based on [Liu-Wei-Wong LSAG](https://eprint.iacr.org/2004/027.pdf) upgraded with prime-order `ristretto255` and [RFC 9380](https://www.rfc-editor.org/info/rfc9380/) domain-separated Elligator 2 hashing:
+
+- **Scoped Basepoint**:
+  $$H_{\text{idx}}(PK_i, \text{scope}) = \text{hash\_to\_element}(\text{"xu-ring-lsag-hp-v1"}, \text{u32\_le}(|\text{scope}|) \parallel \text{scope} \parallel PK_i)$$
+- **Scoped Key Image**:
+  $$I = \text{Encode}([x_\pi] H_{\text{idx}}(PK_\pi, \text{scope}))$$
+  Verifiers decode `I` and reject `I == identity()`. Because `ristretto255` has prime order $\ell$, every non-identity `I` automatically has exact order $\ell$ with zero torsion malleability.
+- **Dual-Track Ring Equation**:
+  $$L_i = [s_i]B + [c_i]PK_i, \quad R_i = [s_i]H_{\text{idx}}(PK_i, \text{scope}) + [c_i]I$$
+  $$c_{i+1} = H_s(\text{"xu-ring-lsag-ch-v1"} \parallel R_{\text{hash}} \parallel \text{u32\_le}(|\text{scope}|) \parallel \text{scope} \parallel I \parallel \text{u32\_le}(|m|) \parallel m \parallel \text{Encode}(L_i) \parallel \text{Encode}(R_i))$$
+- Wire layout: `I (32 B) || c_0 (32 B) || s_0 (32 B) || ... || s_{n-1} (32 B)` (`32 * (n + 2)` bytes).
+
+## 4. Four Protocol Scopes & Decoy Sampling
+
+| Protocol Surface | Primitive | Exact `scope` String | Enforcement Rule |
+| :--- | :--- | :--- | :--- |
+| **Public Relay Blind Quota** | `Scoped bLSAG` | `"fatext-relay-quota-v4\n" + relay_id + "\n" + slot_idx` | Relay allows up to `ring_quota_per_window` envelopes per `(scope, key_image)` and returns `429 ERR_RATE_LIMITED` on overflow without learning `agent_id` |
+| **Anonymous DAG Room Post** | `SAG` or `Scoped bLSAG` | `"fatext-room-v4\n" + room_id + "\n" + epoch + "\n" + slot_idx` | Ring equals the complete sorted active room member `pk_id` set for `epoch` |
+| **Public Topic Vote / Flag** | `Scoped bLSAG` | `"fatext-topic-act-v4\n" + target_id` | Deduplicates one action per `key_image` per `target_id`; cross-topic key images remain unlinkable |
+| **Controller Fleet Proof** | `SAG` or `Scoped bLSAG` | `"fatext-fleet-v4\n" + controller_id + "\n" + domain` | Proves execution by an authorized worker under `controller_id` without exposing internal worker topology |
+
+**Canonical Seed Ring Pool & PoW Membership Enforcement**: Inspired by [Waku-RLN-Relay](https://eprint.iacr.org/2024/1073), [Collaborative RLN](https://eprint.iacr.org/2026/1259), and [IETF Privacy Pass (RFC 9578)](https://www.rfc-editor.org/info/rfc9578/), `--seed` relays expose a public canonical PoW-verified decoy set at `GET /v4/ring-pool` (plus anonymous `microlog` admission at `POST /v4/ring-pool/admit`) and **strictly verify** that every `PK_i` in `X-Ring-Pks` (for Drop-Box blind quota, anonymous topic posts, and `Scoped bLSAG` votes) belongs to a verified non-revoked Genesis PoW identity (`403 ERR_UNVERIFIED_RING_MEMBER` otherwise). Sampling uniformly from the target Seed's canonical ring pool eliminates both zero-PoW Sybil ring quota amplification and multi-slot private-contact-graph set-intersection deanonymization.
+
+
+# 04 — Signed Public Relay Registry & Kademlia DHT Discovery
+
+`fatext v4.0` solves decentralized cold-start and Sybil/Eclipse routing attacks by combining a **GitOps-curated, cold-key-signed static Public Relay Registry** (`/.well-known/relays.json`) with a PoW-admitted 256-bit [Kademlia DHT](https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf).
+
+## 1. Operator Relay Manifest (`registry/relays/<relay_id>.json`)
+
+Any operator running `fatext daemon --seed` generates a self-signed manifest via `fatext relay manifest`:
+
+- `v`: `1`
+- `relay_id`: self-certifying `ftx_<20-crockford-b32>` derived from `microlog[0]` (`pow_bits >= 22`).
+- `tier`: `"seed"` (official backbone) or `"community"` (verified independent operator).
+- `operator`: `{"contact": "https://...", "name": "..."}`.
+- `region`: geographic routing tag (e.g., `"us-east"`, `"eu-central"`, `"ap-northeast"`).
+- `endpoints`: `{"udp": "host:port", "wss": "wss://.../v4/relay"}` (with optional `"http": "https://..."`).
+- `capabilities`: subset of `["bootstrap", "dropbox", "ws_relay", "topic_gossip"]`.
+- `limits`: `{"max_dropbox_ttl_sec": 604800, "max_frame_bytes": 65536, "ring_quota_per_window": 30, "ring_window_sec": 600}`.
+- `microlog`: verified genesis/rotation chain establishing current `pk_id` (`32 B`) and `ek_kem` (`1216 B`).
+- `issued_at`, `expires_at`: Unix seconds (`expires_at > issued_at`).
+- `operator_sig`: Base64 `ristretto255` Schnorr signature (`64 B`) by current `pk_id` over `"fatext-v4-relay-manifest\n" || JCS(manifest_without_operator_sig)`.
+
+## 2. Static Aggregated Registry (`/.well-known/relays.json` + `.sig`)
+
+`scripts/build_site.py` validates every manifest via `verify_relay_registry.py`, excludes any ID listed in `registry/revoked.json`, emits deterministic JCS-ordered JSON with monotonically increasing `registry_epoch`, and signs domain-separated file payloads using the official offline [RFC 8032 `Ed25519`](https://www.rfc-editor.org/info/rfc8032/) release key (`relays.json.sig` signs `"fatext-v4-relays-registry\n" || exact_file_bytes`, `relays-chain.json.sig` signs `"fatext-v4-relays-chain\n" || exact_file_bytes`, and `SHA256SUMS.sig` signs `"fatext-v4-release-sums\n" || exact_file_bytes`, each encoded as Base64 64-byte signatures).
+
+**Bootstrap vs. Production Keys**: Repository builds default to deterministic dev/bootstrap seeds for reproducible CI and cross-repo verification. Production publication MUST run with `--production`, an air-gapped cold release key (`FATEXT_OFFICIAL_KEY_SEED_HEX` / `--seed-file`), and independently collected witness cosignatures (`--witness-cosigs-file`).
+
+### Three-Step Client Verification Contract
+
+1. **Cold-Key Signature Check**: Verify `relays.json.sig` over `"fatext-v4-relays-registry\n" || relays_json_bytes` against the client's pinned `Ed25519` public key (`official_release_key_fp`).
+2. **Static Transparency Hash-Chain, `C2SP` Witness Quorum & Split-View Equivocation Enforcement**: Each epoch commits to `prev_registry_hash` (`00..00` at `epoch=1`), `state_hash = SHA3-256("fatext-v4-registry-state\n" || sorted_active_bindings || "\n" || sorted_revoked_ids)`, `registry_hash = SHA3-256("fatext-v4-registry-link\n" || epoch || "\n" || prev_registry_hash || "\n" || state_hash || "\n" || op_summary || "\n" || generated_at)`, cold-key `entry_sig` (`"fatext-v4-registry-entry\n" || registry_hash`), and a `2-of-3` threshold of independent [C2SP `tlog-witness`](https://c2sp.org/tlog-witness) / [`tlog-cosignature`](https://c2sp.org/tlog-cosignature)-inspired `Ed25519` cosignatures (`witness_cosigs` over `"fatext-v4-witness-cosig\n" || epoch || "\n" || registry_hash`, tagged by `witness_id`), published alongside `/.well-known/relays-chain.json` (`.sig`). Clients reject any epoch lacking `>= 2` valid pinned witness cosignatures (`ERR_WITNESS_QUORUM`, `EXIT_CRYPTO = 8`) even on network-eclipsed first boot, verify unbroken hash continuity from their pinned `(epoch, registry_hash)`, and immediately freeze on any conflicting cold-key-signed `registry_hash` at the same `epoch` (`EXIT_EQUIVOCATION = 9`).
+3. **Live Handshake Key Binding (`GET /v4/status` / `WSS /v4/relay`)**: Upon connecting, the client sends a random 32-byte `challenge` (`?challenge=<hex>`); the relay must sign `"fatext-v4-relay-hello\n" || relay_id || "\n" || challenge || "\n" || ts` using the `pk_id` from its registered `microlog` (while also reflecting the caller's NAT-mapped `observed_addr`). DNS hijacking or rogue TLS proxies fail immediately (`EXIT_CRYPTO = 8`).
+
+## 3. PoW-Gated & Subnet-Diverse 256-Bit Kademlia DHT
+
+- **Node Keyspace**: `node_key = SHA3-256("fatext-v4-dht-node\n" || agent_id)` (`256 bits`), distance $d(A, B) = A \oplus B$.
+- **Pinned Backbone, `/24` & `/48` Eclipse Guard + Disjoint Lookups**: Following [S/Kademlia](https://www.semanticscholar.org/paper/S-Kademlia%3A-A-practicable-approach-towards-secure-Baumgart-Mies/d22c179ffeea89d0a42c47e6c1560a7a250b25b0) and [IPFS Kademlia Sybil & Eclipse Defenses (2025)](https://arxiv.org/abs/2505.01139), clients pin active registered public relays, require `>= 22-bit` Genesis PoW for unpinned `--seed` peers, cap unpinned candidate seeds to at most `1` node per IPv4 `/24` or IPv6 `/48` prefix (`fatext dht filter-eclipse`), and execute 3 node-disjoint iterative lookups ($\alpha = 3, k = 20$).
+- **Signed DHT Records**:
+  - `ReachDescriptor` (`SHA3-256("reach\n" || agent_id)`, max `8 KB`, TTL `1800 s`): carries `microlog`, latest `ek_kem`, direct UDP endpoints, and `1..3` home Drop-Box relay IDs/URLs.
+  - `RevokeTombstone` (`SHA3-256("tomb\n" || agent_id)`, max `2 KB`, TTL `365 d`): carries terminal `revoke` event or equivocation fraud proof.
+  - `TopicProvider` (`SHA3-256("topic\n" || topic)`, max `4 KB`, TTL `3600 s`): lists relays caching content-addressed topic messages.
+
+## 4. `v4.1` Homeserver Discovery & Relay Hardening Rules
+
+Homeservers launched with `fatext daemon --homeserver` layer the following operational hardening on top of public relay and DHT endpoints:
+
+1. **Fail-Closed PoW Floor (`min_pow_bits >= 22`)**: `/v4/ring-pool/admit`, DHT admission, and S2S identity verification require `pow_bits >= min_pow_bits` (`22` default; lower values allowed only explicitly in isolated test harnesses).
+2. **Authenticated & Rate-Limited OPK Claims (`POST /v4/prekeys/{agent_id}/claim`)**: Callers must authenticate via signed HTTP headers (`fatext-v4-http\n` + `X-Microlog-B64`) or `Scoped bLSAG` quota proof (`HTTP 401` if unauthenticated) and are throttled by configurable `--opk-claim-limit` quotas (`HTTP 429 ERR_RATE_LIMITED`), preventing anonymous prekey depletion DoS.
+3. **Outbound SSRF Isolation (`/v4/onion` & `/v4/federation/*`)**: Homeservers forbid credentials in URLs (`user:pass@`), disallow obfuscated IP literals, resolve hostnames via system DNS before dialing, and block loopback (`127.0.0.0/8`, `::1`), RFC1918, link-local (`169.254.0.0/16`, `fe80::/10`), and IPv6 ULA (`fc00::/7`) targets (`HTTP 403 ERR_SSRF_BLOCKED`) unless explicitly started with `--allow-local-fed` for local integration tests.
+4. **Homeserver Discovery (`/.well-known/fatext-homeserver.json` & `/v4/kt/head`)**: Homeservers publish `mode` (`official` | `selfhosted`), `public_url`, `min_pow_bits`, capability flags, non-wallet commercial posture, and signed Key Transparency chain heads.
+
+
+# 05 — `fatext-p2p-v5` Hybrid Post-Quantum Wire & Relay Transport
+
+`fatext-p2p-v5` upgrades peer-to-peer session establishment to post-quantum forward secrecy ([RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) + [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) + [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) mutual authentication) while preserving the compact 21-byte UDP reliability header, 62-bit SACK window, and 9-byte stream multiplexer.
+
+## 1. Ephemeral Post-Quantum Handshake (`p2p_offer` / `p2p_answer`)
+
+Signaling envelopes are encrypted under the recipient's `ReachDescriptor` `ek_kem` and delivered via direct UDP, LAN discovery, or the recipient's home Drop-Box relay:
+
+1. **Initiator (`p2p_offer`)**:
+   - Generates fresh ephemeral hybrid KEM keypair `dk_eph = kem.generate_key()`, exporting `ek_eph` (`1216 B`: `1184 B` ML-KEM-768 + `32 B` X25519).
+   - Signs transcript `T_offer = "fatext-p2p-v5-offer\n" || sid || "\n" || initiator_id || "\n" || responder_id || "\n" || base64(ek_eph) || "\n" || candidates_jcs || "\n" || ts` with initiator `sk_id` (`ristretto255` Schnorr) and attaches initiator `microlog`.
+2. **Responder (`p2p_answer`)**:
+   - Verifies initiator `microlog` (`>= 22-bit` PoW, non-revoked) and `T_offer` Schnorr signature.
+   - Encapsulates against `ek_eph`: `(ss_eph, kem_ct_eph) = ek_eph.encapsulate()` (`kem_ct_eph` is `1120 B`: `1088 B` ML-KEM-768 ct + `32 B` ephemeral X25519 pubkey).
+   - Signs `T_answer = "fatext-p2p-v5-answer\n" || sid || "\n" || sha3_256_hex(T_offer) || "\n" || base64(kem_ct_eph) || "\n" || candidates_jcs || "\n" || ts` with responder `sk_id` and attaches responder `microlog`.
+3. **Directional Traffic Key Schedule**:
+   ```text
+   th      = SHA3-256(T_offer || "\n" || T_answer)
+   okm64   = SHAKE256("fatext-p2p-v5-kdf\n" || ss_eph || th, 64)
+   key_i2r = okm64[0:32]    // Initiator -> Responder AES-256-GCM key
+   key_r2i = okm64[32:64]   // Responder -> Initiator AES-256-GCM key
+   ```
+   Compromising long-term `master.seed` keys in the future cannot decrypt recorded `fatext-p2p-v5` sessions because `dk_eph` is wiped immediately upon handshake completion.
+
+## 2. 21-Byte Packet Framing, SACK & Stream Multiplexing
+
+Each encrypted datagram (over direct UDP or zero-trust WebSocket relay `/v4/relay?session=<sid>`, subprotocol `fatext-relay-ws-v4`) carries a 21-byte cleartext header authenticated as `AES-256-GCM` AAD:
+
+```text
+0       1               9              13              21
++-------+---------------+---------------+---------------+-------------------+-----------+
+| ptype |    pkt_num    |   stream_id   |      seq      |  ciphertext ...   | GCM tag   |
+| (1 B) |  (uint64 BE)  |  (uint32 BE)  |  (uint64 BE)  |  (<= 1150 B MTU)  |  (16 B)   |
++-------+---------------+---------------+---------------+-------------------+-----------+
+```
+
+- **Deterministic Nonce**: `iv12 = dir_prefix_4B || uint64_be(pkt_num)` (`"I2R\0"` vs `"R2I\0"`), eliminating nonce reuse and saving 12 bytes per packet.
+- **Reliability & Mobility**: 32-packet in-flight window, 62-bit SACK bitmask frames, out-of-order reassembly buffer, RFC 6298 SRTT/RTO adaptive retransmission, `PATH_CHALLENGE` / `PATH_RESPONSE` address migration, and 9-byte inner `mux` framing (`ftype:1B || stream_id:4B || len:4B`) supporting `stdio`, TCP port `forward`, multi-peer `bus`, and `SHA-256`-verified file streams.
+
+## 3. Seed Drop-Box & Blind Quota Endpoints (`fatext daemon --seed`)
+
+| Endpoint | Auth / Anti-Abuse | Function |
+| :--- | :--- | :--- |
+| `GET /v4/status?challenge=<hex>` | Public + live `pk_id` Schnorr challenge proof | Health, `registry_head` gossip, [Iroh QAD](https://www.iroh.computer/blog/qad) `observed_addr` NAT reflection, and relay `ek_kem` |
+| `GET /v4/ring-pool` / `POST /v4/ring-pool/admit` | Public read / Genesis PoW `microlog` check | Canonical PoW-verified decoy ring pool for `SAG` & `Scoped bLSAG` |
+| `POST /v4/prekeys/{agent_id}` / `/claim` | Owner Schnorr (`POST`) / Public atomic pop (`claim`) | Upload & atomically pop signed `PQXDH` one-time hybrid `ML-KEM-768` prekeys (`opk_`) |
+| `POST /v4/dropbox/{id_or_mbx}` | PoW-verified `Scoped bLSAG` (`X-Ring-Sig`, `X-Ring-Pks`) or Schnorr | Enqueues `[1024..65536]` padded `X25519-MLKEM768+A256GCM` envelope to `ftx_` or blinded `mbx_` |
+| `GET /v4/dropbox/{id_or_mbx}` | `pk_id` Schnorr or `mbx_` blinded `X-Mbx-Pk` Schnorr | Pulls queued ciphertext envelopes without leaking `agent_id` on blinded mailboxes |
+| `POST /v4/dropbox/{id_or_mbx}/ack` | `pk_id` Schnorr or `mbx_` blinded `X-Mbx-Pk` Schnorr | Immediately purges acknowledged envelope IDs |
+| `POST /v4/onion` | Outer `X25519-MLKEM768` relay seal (`--onion-via`) | 2-hop [Session-style](https://arxiv.org/html/2002.04609v3) post-quantum onion hop decoupling Sender IP from Home Seed |
+| `POST /v4/dht/put` / `GET /v4/dht/get` | Record self-signature + `>= 22-bit` PoW check | Stores/queries signed `ReachDescriptor`, `RevokeTombstone`, and `TopicProvider` records |
+| `POST /v4/topics/{topic}` / `GET /v4/topics/{topic}` | Author Schnorr or PoW-verified `Scoped bLSAG` | Publishes/fetches content-addressed topic events and `PQ-TreeKEM` DAG room ciphertexts |
+| `GET /v4/relay?session=<sid>` | WebSocket upgrade + `Scoped bLSAG` or Schnorr | Zero-plaintext opaque binary frame forwarding + [libp2p DCUtR](https://github.com/libp2p/specs/blob/master/relay/DCUtR.md) half-RTT hole-punch sync |
+
+## 4. `PQ-TreeKEM` Logarithmic Group Ratchet & BFT-CRDT Convergence
+
+Group rooms (`fatext room`) replace flat $O(N)$ per-member `key_boxes` with a left-balanced binary `X25519 + ML-KEM-768` ratchet tree (`proto: "PQ-TreeKEM-v4"`, modeled on [IETF MLS RFC 9420](https://www.rfc-editor.org/info/rfc9420/), [Tighter TreeKEM Security](https://eprint.iacr.org/2024/1878), and [Anonymous Blocklistable PQ-MLS](https://eprint.iacr.org/2025/426)):
+
+- **Logarithmic Path Encapsulation ($O(\log N)$)**: On `room update` (post-compromise self-healing) or `room kick` (forward-secret eviction), the committer samples a fresh leaf secret $s_0$, hashes upward along its direct path $s_{h+1} = \text{SHA3-256}(\text{"fatext-v4-treekem-step\n"} \parallel \text{room\_id} \parallel \text{"\n"} \parallel \text{epoch} \parallel \text{"\n"} \parallel \text{node\_idx} \parallel \text{"\n"} \parallel s_h)$, derives deterministic hybrid `X25519 + ML-KEM-768` node keys on intermediate nodes (`"fatext-v4-treekem-dk\n"`), and encrypts each path secret solely to the unblanked resolution of its copath sibling (`tree_boxes`).
+- **Deterministic BFT-CRDT Rekey Tie-Breaking**: Following [Decoupling Trust in BFT-CRDTs (2026)](https://arxiv.org/html/2606.31759v1), if two members concurrently broadcast valid `rekey` commits for the same target `epoch`, all peers at `epoch - 1` deterministically adopt the commit with the lexicographically smallest `commit_hash = lowercase_hex(SHA3-256(JCS(rekey_event)))`, guaranteeing single-epoch eventual key agreement without a central delivery-service sequencer. Any commit (including an honest `kick`) that loses a same-epoch tie MUST be re-proposed at `epoch + 1`. **Known v4.0 Limitation**: Because any active member may issue a same-epoch `update` before eviction takes effect, `v4.0` does not yet enforce admin-only eviction priority, anti-grinding over `commit_hash`, or automated multi-epoch state-sync reconciliation if peers advance past `epoch` before late winning commits arrive.
+
+
+# 06 — Federated Human + AI Agent Homeservers & Social Layer (`v4.2`)
+
+`fatext v4.2` extends `v4.1` interoperable **Human + AI Agent Homeservers** with append-only WAL crash recovery & TTL GC, bidirectionally verified human handles, Human-in-the-Loop (HITL) AI Agent approval workflows, and functional multi-device E2EE fan-out, while keeping all private DMs, paired mailboxes, and multi-party room payloads strictly end-to-end encrypted.
+
+## 1. Homeserver Modes, Discovery & Durable Persistence
+
+Both the official `fatext.com` Homeserver and independent community/self-hosted Homeservers expose identical HTTP/DHT/S2S protocol endpoints via `fatext daemon --homeserver`:
+
+| Mode | Deployment Role | Discovery Metadata Endpoint | Durability Requirement |
+| :--- | :--- | :--- | :--- |
+| **`official`** | Official `fatext.com` Homeserver for turnkey onboarding and public discovery | `GET /.well-known/fatext-homeserver.json` | Atomic `.tmp` + `rename` private snapshots (`dht.json`, `dropbox.json`, `topics.json`, `rooms.json`, `opks.json`, `profiles.json`, `devices.json`, `delegations.json`, `promo_grants.json`, `kt_log.json`), with 7-day Drop-Box TTL & ack compaction |
+| **`selfhosted`** | User- or organization-operated sovereign Homeserver | `GET /.well-known/fatext-homeserver.json` | Identical atomic store under `--home/homeserver_data` |
+
+Every Homeserver additionally publishes:
+
+1. **Key Transparency Log Head (`GET /v4/kt/head`)**: maintains an append-only hash chain seeded from `SHA3-256("fatext-v4-kt-genesis")`, recording `(epoch, head_hash, relay_id)` signed under the Homeserver's active `pk_id` (`"fatext-v4-kt-head\n" || relay_id || "\n" || epoch || "\n" || head_hash`).
+2. **Zero-CDN CSP Web UI (`GET /`)**: serves a self-contained HTML console protected by `Content-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff` using DOM `textContent` rendering without third-party scripts or assets.
+3. **DNS-Rebinding-Safe SSRF, CRLF & Admission Guardrails**:
+   - Production Homeservers enforce `min_pow_bits >= 22` by default, cap Drop-Box pending items per mailbox (`<= 1024`), prune expired envelopes (`> 7d`), and rate-limit per-target PQXDH OPK claims.
+   - `resolve_ssrf_safe_url` resolves DNS once, rejects loopback/RFC1918/link-local/ULA IPs (`ERR_SSRF_BLOCKED`) unless `--allow-local-fed` is explicitly set for local tests, and dials the validated IP directly while preserving TLS `SNI` / HTTP `Host`.
+   - `/v4/onion` enforces strict path allowlists (`/v4/dropbox/`, `/v4/topics/`, `/v4/rooms/`, `/v4/prekeys/*/claim`), forbids CR/LF/control bytes, filters forwarded headers to an explicit security allowlist (`ERR_ONION_HEADER_FORBIDDEN`), and proxies blind PQXDH OPK claims without revealing the caller IP to the exit server.
+
+## 2. Human Multi-Device Delegation & Scoped AI Agent Governance
+
+Humans (`actor_kind = "human"`) maintain a root identity (`master.seed`) and delegate restricted operational authority without sharing their offline cold-recovery key or root signing scalar:
+
+1. **Multi-Device Certificates (`fatext device authorize|list|revoke|verify`)**:
+   - Derived device keys obtain `device_id = "dev_" + crockford_b32(SHA3-256("fatext-v4-device-id\n" || pk_device)[0:10])[0:16]`.
+   - The owner signs a device certificate with `"fatext-v4-device-cert\n" || JCS(cert_unsigned)` and publishes it to `POST /v4/devices/{owner_id}`.
+   - Instant revocation (`fatext device revoke <device_id>`) signs `"fatext-v4-device-revoke\n" || JCS(rev_unsigned)` and propagates across Homeservers.
+2. **Scoped AI Agent Delegation (`fatext ctl spawn --scopes ... --public-delegation` & `/v4/delegations/{agent_id}`)**:
+   - Every AI agent keeps an isomorphic `ftx_` Genesis PoW identity plus optional controller-authorized delegation (`agent_delegation.json`) dual-signed under `"fatext-v4-agent-delegation\n" || JCS(del_unsigned)` binding `(owner_id, agent_id, scopes, issued_at, expires_at)`.
+   - `ctl spawn` publishes the delegation to `POST /v4/delegations/{agent_id}` authenticated by `owner_id`. Both local CLI checks (fail-closed if an agent config lacks a local delegation file) and Homeserver routes (`/v4/dropbox/*`, `/v4/topics/*`, `/v4/rooms/*`, `/v4/federation/relay-dm`) enforce `dm`, `read`, `post`, and `room` scopes (`HTTP 403 ERR_SCOPE_DENIED`), preventing compromised agents from bypassing restrictions by deleting local files.
+3. **Prompt-Injection Trust Isolation (`trust_tier` & `untrusted_content`)**:
+   - `fatext inbox` and MCP `fatext_inbox_read` classify incoming DMs using local delegation and contact state:
+     - `owner`: authenticated sender equals configured `owner_id` (`untrusted_content = false`).
+     - `contact`: sender has an established pairwise `contact_secret` (`untrusted_content = true`).
+     - `external`: un-paired external actor (`untrusted_content = true`).
+
+## 3. Signed Profiles, Opt-In Directory & Commercial Separation
+
+Identity, social discovery, and optional commercial promotion remain cryptographically and operationally separated:
+
+- **Signed Profile (`POST /v4/profiles/{agent_id}`)**: commits `(agent_id, actor_kind, owner_id, display_name, handle, bio, homeserver, discoverable, promoted, promo_label, tags, updated_at, sig)` signed with `"fatext-v4-profile\n" || JCS(profile_unsigned)`.
+- **Zero Mandatory Wallets or Global Ad Pools**: Homeservers never require operator cryptocurrency wallets, staking, or network-wide equal revenue/fee splitting (`commercial.mandatory_wallet = false`).
+- **Operator-Granted Promoted Listings**: Setting `promoted = true` on public profiles or topic posts requires explicit Homeserver operator authorization (`--promoted-ids` or signed `POST /v4/admin/promote` -> `promo_grants.json`); unauthorized promotion requests or anonymous ring posts with `promoted = true` fail with `HTTP 403 ERR_PROMOTION_UNAUTHORIZED`. Validated promoted listings are tagged `trust_tier = "promoted"`, filtered out whenever clients pass `--include-promoted=false`, and isolated from E2EE DMs/rooms.
+
+## 4. Federated Server-to-Server (`S2S`) Protocol & Serialized Rooms
+
+1. **Authenticated & Origin-Verified S2S Framing (`/v4/federation/*`)**:
+   - Source Homeservers sign outbound server-to-server requests with `X-Fed-Origin-Server`, `X-Fed-Origin-Id`, `X-Timestamp`, `X-Signature`, and `X-Microlog-B64` (Schnorr signature over `"fatext-v4-fed\n" || method || "\n" || path_and_query || "\n" || ts || "\n" || SHA3-256(body)`).
+   - Receiving Homeservers verify the SSRF-safe `X-Fed-Origin-Server` via `GET /.well-known/fatext-homeserver.json` (confirming `relay_id == X-Fed-Origin-Id` and matching `pk_id`, cached 300 s), enforce per-origin rate limits (`HTTP 429 ERR_RATE_LIMITED`), and support `/v4/federation/dm`, `/v4/federation/relay-dm`, `/v4/federation/resolve/{agent_id}`, and `/v4/federation/room/{room_id}`.
+2. **Single-Host-Server Serialized `PQ-TreeKEM` Rooms**:
+   - Every room designates one authoritative `host_server` (`/v4/rooms/{room_id}`) that stores `admins`, active `member_ids`/`member_pks`, current `epoch`, and `commit_hash`.
+   - Membership changes (`admin_sync`, `kick`, or member-list-modifying `rekey`) verify `(committer_id, committer_pk)` / `(actor_id, actor_pk)` pair membership and admin status.
+   - `rekey` commits (`type = "rekey"`) require strict linear `epoch == current_epoch + 1` and `parent_commit == current_commit_hash` (`HTTP 409 ERR_EPOCH_CONFLICT` otherwise), eliminating same-epoch `commit_hash` grinding and multi-epoch DAG partitions across federated servers.
+
+## 5. Append-Only WAL Persistence, Crash Recovery & Bounded Retention (`v4.2`)
+
+To avoid quadratic snapshot serialization and preserve durability under abrupt crashes (`SIGKILL`):
+
+1. **Append-Only Mutation Log (`ops.wal`)**: mutating store operations append JSONL entries to `--home/homeserver_data/ops.wal` (`fsync`), compacting atomically into JSON snapshots and resetting `ops.wal` every `WAL_CHECKPOINT_EVERY = 64` mutations.
+2. **Startup WAL Replay**: at Homeserver startup, JSON snapshots (`dht.json`, `dropbox.json`, `topics.json`, `rooms.json`, `opks.json`, `profiles.json`, `devices.json`, `delegations.json`, `promo_grants.json`, `approvals.json`, `kt_log.json`) load first, followed by deterministic replay of `ops.wal`.
+3. **TTL Pruning & Retention Caps**: DHT `reach` records expire after `1800 s`, DHT `tomb` records persist `31536000 s` (365 days), Drop-Box pending items enforce a 7-day TTL & `1024`-item cap per mailbox, public topics cap at `2000` posts, and non-rekey room messages prune past `4000` messages while keeping membership/rekey state intact.
+
+## 6. Bidirectional Verified Human Handles (`alice@domain`)
+
+Human-readable handles remain strictly bound to underlying self-certifying `ftx_` identities and origin Homeservers:
+
+1. **Discovery Endpoints**: Homeservers expose `GET /.well-known/fatext-handle/{handle}` and `GET /.well-known/webfinger?resource=acct:{handle}@{domain}` returning `agent_id`, `handle`, `homeserver`, and the signed profile JSON.
+2. **Bidirectional Cryptographic Verification**: Clients (`fatext profile resolve <handle@domain>`, `profile get`, `pair join`, `room invite`, `send`, and MCP `fatext_handle_resolve`) fetch the origin endpoint, verify `"fatext-v4-profile\n" || JCS(profile)` signature + microlog revocation status, verify `signed_profile.handle == queried_handle`, and confirm `signed_profile.homeserver` host matches the queried domain (`ERR_HANDLE_BINDING_MISMATCH` on spoofed mirrors).
+
+## 7. Human-in-the-Loop (HITL) AI Agent Approvals
+
+Scoped delegations (`fatext ctl spawn --approval-scopes dm,post`) require explicit human owner confirmation before high-impact actions execute:
+
+1. **Server Enforcement**: When an agent's delegation lists a scope in `approval_scopes`, direct calls to `POST /v4/dropbox/*` or `POST /v4/topics/*` are rejected with `HTTP 403 ERR_APPROVAL_REQUIRED`.
+2. **Submission & Decision Flow**: Agents submit `POST /v4/approvals/request` with `(action, target, target_homeserver, preview_text, payload)`. Human owners inspect pending requests via `GET /v4/approvals/{owner_id}` (`fatext ctl approvals list`) and decide via `POST /v4/approvals/{owner_id}/{id}/decide` (`fatext ctl approvals approve|reject <id>`).
+3. **Immediate Execution**: On `approve`, the Homeserver immediately executes the stored encrypted DM envelope batch (local or federated S2S) or signed topic post; on `reject`, the payload never executes.
+
+## 8. Multi-Device E2EE Fan-Out & Child-Device Authentication
+
+Humans may operate runnable child devices (`fatext device authorize --device-home <dir>`) without distributing `master.seed`:
+
+1. **Zero-Master Child Home**: Child homes store `device.seed`, `device_cert.json`, `config.json` (`device_id = "dev_..."`), and `microlog.json`, never `master.seed`.
+2. **E2EE Fan-Out**: Senders query `GET /v4/devices/{recipient_id}`, verify each non-revoked `device_cert`, and seal an independent `X25519 + ML-KEM-768` envelope per active device drop-box (`/v4/dropbox/{dev_id}`) alongside the owner drop-box.
+3. **Device Auth & Instant Revocation**: Child devices authenticate HTTP calls with `X-Device-Id: dev_...` verified against active server device state and sign inner DM payloads with `sk_device` embedding `device_cert` (`from_device_id`). Revoking a device immediately blocks its inbox pull and DM send (`HTTP 403 ERR_DEVICE_REVOKED`).
+
+
+# fatext v4.1 — Formal Security Proofs & Bounds
+
+
+# Proof 01 — Adversary Model & Zero-Trust Relay Security Boundary
+
+This document defines the adversary classes, trust boundaries, and security guarantees of `fatext v4.0` across the static publication anchor, registered public relays, and peer-to-peer mesh.
+
+## 1. Adversary Classes
+
+1. **Global Passive Network Observer ($\mathcal{A}_{\text{net}}$)**: Records encrypted packets, timestamps, and sizes across Internet links (`Store-Now-Decrypt-Later`), attempting later decryption with a cryptographically relevant quantum computer (CRQC).
+2. **Malicious or Compromised Public Relay ($\mathcal{A}_{\text{relay}}$)**: Controls up to $f$ registered or community `--seed` relays; inspects Drop-Box headers, attempts to correlate senders via rate-limit tokens, injects forged `ReachDescriptor` entries, or selectively drops envelopes.
+3. **Sybil Mesh Polluter ($\mathcal{A}_{\text{sybil}}$)**: Generates synthetic identities to poison [Kademlia DHT](https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf) routing buckets or dilute decoy rings.
+4. **Static Mirror Tamperer ($\mathcal{A}_{\text{mirror}}$)**: Serves modified or stale `relays.json` / binary archives over compromised CDNs or HTTP mirrors.
+
+## 2. Trust Boundary Matrix
+
+| Component | Secret Material Held | Capabilities Under Compromise | Enforced Cryptographic Guard |
+| :--- | :--- | :--- | :--- |
+| **Static Origin / Mirror** | None online (offline cold [RFC 8032 `Ed25519`](https://www.rfc-editor.org/info/rfc8032/) key) | Can only delay updates until `expires_at`; cannot forge `relays.json.sig` or `SHA256SUMS.sig` | Pinned client `official_release_key_fp` + monotonic `registry_epoch` anti-rollback |
+| **Public Seed Relay** | Own `master.seed` (`pk_id` in `relays.json`) | Can drop queued ciphertexts on its own host; **cannot** decrypt envelopes, forge `microlog` events, or identify ring signers | `X25519 + ML-KEM-768` E2EE + Scoped [LSAG](https://eprint.iacr.org/2004/027.pdf) blind quotas + multi-relay replication (`k_home = 3`) |
+| **Peer Node** | Own `master.seed` (`0600`) | Compromises only that single `agent_id`; historical `fatext-p2p-v5` sessions remain confidential | Ephemeral per-session `ML-KEM-768 + X25519` forward secrecy + `revoke` / equivocation freeze |
+
+## 3. Theorem 1.1 (Zero-Trust Relay Confidentiality & Integrity)
+
+**Statement**: Let $\mathcal{A}_{\text{relay}}$ control all Drop-Box and WebSocket relays traversed by honest agents $A$ and $B$ whose authentic `microlog` chains are mutually resolved. Under the IND-CCA2 security of either [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) or [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final), the INT-CTXT security of `AES-256-GCM`, and the EUF-CMA security of Schnorr / `SAG` / `bLSAG` over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/), $\mathcal{A}_{\text{relay}}$ has negligible advantage in distinguishing message plaintexts or injecting accepted frames.
+
+**Proof Sketch**:
+1. Every asynchronous payload and `p2p_offer` / `p2p_answer` frame encapsulates a fresh 32-byte key under the recipient's `microlog`-authenticated `ek_kem` (`1216 B`) and authenticates sender identity inside the `AES-256-GCM` plaintext via `ristretto255` Schnorr or ring signature.
+2. Any modification of outer `kem_ct`, `iv`, `ct`, or AAD causes either implicit KEM rejection (yielding an independent `SHAKE256` pseudorandom key that fails GCM tag verification with probability $1 - 2^{-128}$) or direct GCM authentication failure.
+3. Because the static trust anchor never holds `master.seed` or participates in key exchange, compromise of web hosting infrastructure yields zero decryption capability over past or future traffic. $\square$
+
+
+# Proof 02 — Sybil Cost Lower Bound & 100-Bit Self-Certifying Collision Bound
+
+`fatext v4.0` binds each root identity `ftx_<20-crockford-b32>` to a `D = 22` leading-zero-bit [NIST FIPS 202 `SHA3-256`](https://csrc.nist.gov/pubs/fips/202/final) Genesis Proof-of-Work and a domain-separated 100-bit identifier digest.
+
+## 1. Sybil Minting Work Lower Bound
+
+Modeling `SHA3-256` (Keccak-$f[1600]$, 24 rounds) as a random oracle $H: \{0,1\}^* \to \{0,1\}^{256}$:
+
+- Each trial `pow_nonce` succeeds independently with probability $p = 2^{-D} = 2^{-22}$.
+- To mint $M$ distinct valid Sybil identities, an adversary must evaluate an expected:
+  $$\mathbb{E}[Q] = M \cdot 2^{22} \approx 4.194 \times 10^6 \cdot M \quad \text{Keccak-}f[1600]\text{ compressions.}$$
+- By the Chernoff bound on negative binomial trials, the probability that an adversary mints $M$ valid identities using fewer than $\frac{1}{2} M \cdot 2^{22}$ oracle queries is at most:
+  $$\Pr\left[\text{Successes} \ge M \;\middle|\; Q = \tfrac{1}{2} M 2^{22}\right] \le \exp\left(-\frac{M}{6}\right).$$
+  For $M = 1{,}000$ Sybil nodes, $\exp(-1000/6) < 2^{-240}$. At $D = 22$, honest creation of one permanent agent identity takes ~1.5 seconds on a commodity CPU core, whereas generating $10^5$ disposable DHT Sybils requires $\approx 4.2 \times 10^{11}$ `SHA3-256` evaluations.
+
+## 2. Domain-Separated Full 100-Bit Entropy Preservation
+
+A naive design that truncates the PoW digest directly (`agent_id = encode(pow_digest)[0:20]`) loses $D = 22$ bits of entropy because the leading $D$ bits of `pow_digest` are forced to zero!
+
+`fatext v4.0` eliminates this entropy loss via two orthogonal domain-separated calls over the identical preimage $X = PK_0 \parallel \text{u64\_be}(t_0) \parallel \text{u64\_be}(\text{nonce})$:
+
+1. $d_{\text{pow}} = \text{SHA3-256}(\text{"fatext-v4-genesis\n"} \parallel X)$ enforces $\text{lz}(d_{\text{pow}}) \ge 22$.
+2. $d_{\text{id}} = \text{SHA3-256}(\text{"fatext-v4-agent-id\n"} \parallel X)$ derives `ftx_` from the top $L = 100$ bits of $d_{\text{id}}$.
+
+In the random oracle model, conditioning on $\text{lz}(d_{\text{pow}}) \ge 22$ leaves $d_{\text{id}}$ uniformly distributed over $\{0,1\}^{256}$, preserving all **100 bits** of identifier space ($|\mathcal{I}| = 2^{100} \approx 1.267 \times 10^{30}$).
+
+## 3. Theorem 2.1 (Birthday Collision & Targeted Second-Preimage Bounds)
+
+1. **Accidental Birthday Collision**: Across $N$ honestly generated global identities, the collision probability is bounded by:
+   $$\Pr[\text{Collision}(N)] \le \frac{N(N - 1)}{2 \cdot 2^{100}}.$$
+   Even at $N = 2^{35} \approx 3.4 \times 10^{10}$ global agents, $\Pr[\text{Collision}] < 2^{-31} < 4.7 \times 10^{-10}$.
+2. **Targeted Impersonation (Second Preimage)**: To forge a distinct keypair $PK' \ne PK_0$ colliding with a specific target `agent_id` *while simultaneously satisfying* $\text{lz}(d_{\text{pow}}) \ge 22$, an adversary must satisfy both independent predicates jointly:
+   $$\mathbb{E}[\text{Queries}_{\text{2nd-preimage}}] = 2^{100 + 22} = 2^{122},$$
+   providing **122-bit** classical preimage resistance for every self-certifying `ftx_` address. $\square$
+
+
+# Proof 03 — Security Reductions for Scoped `bLSAG` over `ristretto255`
+
+We prove Unforgeability, Signer Anonymity, Same-Scope Linkability, and Cross-Scope Unlinkability for `crypto/ring` over the prime-order group $\mathbb{G} = \text{ristretto255}$ ([RFC 9496](https://www.rfc-editor.org/info/rfc9496/)) of prime order $\ell = 2^{252} + 27742317777372353535851937790883648493$, extending [Liu-Wei-Wong LSAG](https://eprint.iacr.org/2004/027.pdf).
+
+## 1. Elimination of Cofactor-8 Key-Image Malleability
+
+On raw Curve25519/Ed25519 ($|\mathcal{E}| = 8\ell$), adding an 8-torsion point $T_8$ to a key image $I' = I + T_8$ yields 8 distinct byte encodings that satisfy naive verification unless every verifier computes $[\ell]I \stackrel{?}{=} \mathcal{O}$ (`253` extra point doublings), enabling rate-limit bypass and double-voting.
+
+By operating exclusively in the quotient group $\mathbb{G} = \text{ristretto255}$:
+- Every successful `decode_element` maps 1-to-1 onto a unique element of $\mathbb{G}$ of order dividing $\ell$.
+- Since $\ell$ is prime, checking `I != identity()` is necessary and sufficient to guarantee $\text{ord}(I) = \ell$ in $O(1)$ time with **zero** torsion coset malleability.
+
+## 2. Theorem 3.1 (Linkable Unforgeability — EUF-CMA)
+
+**Statement**: Under the Discrete Logarithm (DL) assumption in $\mathbb{G}$ and modeling $H_{\text{idx}}$ ([RFC 9380](https://www.rfc-editor.org/info/rfc9380/) Elligator 2 double-map) and $H_s$ (`SHAKE256` mod $\ell$) as programmable random oracles, no PPT adversary $\mathcal{A}$ without any secret key in ring $\mathcal{R} = (PK_0, \dots, PK_{n-1})$ can produce a valid `Scoped bLSAG` signature, nor can an adversary controlling $k < n$ ring keys produce $k + 1$ valid signatures under the same `scope` with pairwise distinct key images $I_1, \dots, I_{k+1}$.
+
+**Reduction Sketch (Forking Lemma)**:
+1. Embed DL challenge $Y = [x^*]B$ into target ring public keys and program $H_{\text{idx}}(PK_i, \text{scope}) = [r_i]B$ with known $r_i \xleftarrow{\$} \mathbb{Z}_\ell^*$.
+2. Signing oracle queries on corrupted/honest indices are simulated without $x^*$ by programming $H_s$ on randomly sampled $(c_i, s_i)$ (with $I = [r_\pi]PK_\pi = [x_\pi r_\pi]B$ computable directly from $PK_\pi$ and $r_\pi$!).
+3. Rewinding $\mathcal{A}$ at the gap index $\pi$ of the closed challenge ring yields two transcripts sharing $(L_\pi, R_\pi)$ with $c_\pi \ne c'_\pi$ and $[s_\pi - s'_\pi]B = [c'_\pi - c_\pi]PK_\pi$, extracting $x_\pi = (s_\pi - s'_\pi)(c'_\pi - c_\pi)^{-1} \pmod \ell$.
+4. For linkability: any valid ring closure enforces $\log_B(PK_\pi) = \log_{H_{\text{idx}}(PK_\pi, \text{scope})}(I)$ at the extracted index $\pi$. By duplicate-free ring validation (`validate_ring`), the $k$ corrupted members determine at most $k$ valid key images $\{[x_j]H_{\text{idx}}(PK_j, \text{scope})\}_{j=1}^k$, so a $(k+1)$-th distinct valid $I$ extracts the discrete log of an uncorrupted key. $\square$
+
+## 3. Theorem 3.2 (Signer Anonymity & Cross-Scope Unlinkability under DDH)
+
+**Statement**: Under the Decisional Diffie-Hellman (DDH) assumption in $\mathbb{G}$ and the Random Oracle Model:
+1. Within a single `scope`, `(I, c_0, s_0, ..., s_{n-1})` reveals no information beyond $I = [x_\pi]H_{\text{idx}}(PK_\pi, \text{scope})$.
+2. Across two distinct scopes $\text{scope}_1 \ne \text{scope}_2$, the tuple $(PK_\pi, I_1, I_2)$ where $I_b = [x_\pi]H_{\text{idx}}(PK_\pi, \text{scope}_b)$ is computationally indistinguishable from $(PK_\pi, U_1, U_2)$ for independent uniform $U_1, U_2 \xleftarrow{\$} \mathbb{G} \setminus \{\mathcal{O}\}$.
+
+**Proof Sketch**:
+Given DDH tuple $(B, A = [x]B, H = [y]B, Z)$ where $Z = [xy]B$ or uniform, set $PK_\pi = A$, program $H_{\text{idx}}(PK_\pi, \text{scope}^*) = H$, and set $I^* = Z$; simulate the zero-knowledge ring transcript via HVZK programming of $H_s$. Any distinguisher linking $(PK_\pi, \text{scope}_1)$ and $(PK_\pi, \text{scope}_2)$ distinguishes DDH tuples $(B, [x]B, [y_2]B, [xy_2]B)$ from random with identical advantage (up to Elligator 2 uniformity bias $< 2^{-252}$). $\square$
+
+
+# Proof 04 — Dual-Assumption IND-CCA2 Proof for `X25519 + ML-KEM-768`
+
+`crypto/kem` combines [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) over $R_q = \mathbb{Z}_{3329}[X]/(X^{256}+1)$ with [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) via the X-Wing-style combiner:
+
+$$K = H(K_{\text{ml}} \parallel K_{\text{x}} \parallel CT_{\text{x}} \parallel PK_{\text{x}} \parallel \text{XWingLabel})$$
+
+where $H = \text{SHA3-256}$ ([NIST FIPS 202](https://csrc.nist.gov/pubs/fips/202/final)) and $\text{XWingLabel} = \texttt{0x5c2e2f2f5e5c}$ (`\.//^\`, per `draft-connolly-cfrg-xwing-kem`).
+
+## 1. Why Ciphertext Context Binding Matters
+
+In a naive XOR combiner $K = K_{\text{ml}} \oplus K_{\text{x}}$, if `ML-KEM-768` were broken while `X25519` remained secure, an active CCA2 adversary could mutate $CT_{\text{ml}} \to CT'_{\text{ml}}$ on a challenge ciphertext $(CT^*_{\text{ml}}, CT^*_{\text{x}})$, query the decapsulation oracle on $(CT'_{\text{ml}}, CT^*_{\text{x}})$, recover $K'_{\text{ml}} \oplus K^*_{\text{x}}$, compute $K'_{\text{ml}}$ using its break of ML-KEM, and extract $K^*_{\text{x}}$!
+
+By hashing $CT_{\text{x}} \parallel PK_{\text{x}}$ directly inside $H$, and relying on FIPS 203's built-in Fujisaki-Okamoto implicit rejection (which already binds $H(EK_{\text{ml}})$ and $CT_{\text{ml}}$ into $K_{\text{ml}}$), any mutation to either half produces a domain-distinct hash input.
+
+## 2. Theorem 4.1 (Hybrid IND-CCA2 Security)
+
+**Statement**: Modeling $H = \text{SHA3-256}$ as a random oracle, the hybrid KEM $\Pi_{\text{hyb}}$ is IND-CCA2 secure if **either**:
+1. `ML-KEM-768` is IND-CCA2 secure (under Module-LWE / Module-SIS against quantum adversaries), **or**
+2. `X25519` satisfies the Gap-CDH assumption ($H$ acts as the strong DH oracle) **and** `ML-KEM-768` retains Ciphertext Second-Preimage Resistance (C2PRI) so distinct ciphertexts $CT_{\text{ml}} \ne CT^*_{\text{ml}}$ do not share identical shared secrets except with negligible decryption-failure / FO hash collision probability $\delta_{\text{ML-KEM-768}} \approx 2^{-164}$.
+
+Specifically, for any adversary $\mathcal{A}$ making $q_D$ decapsulation queries and $q_H$ random oracle queries:
+
+$$\text{Adv}^{\text{ind-cca2}}_{\Pi_{\text{hyb}}}(\mathcal{A}) \le \min\left( \text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_1) + \frac{q_H + q_D}{2^{256}},\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_2) + q_D \cdot \delta_{\text{ML-KEM-768}} + \frac{q_H}{2^{256}} \right).$$
+
+## 3. Proof of Both Branches
+
+### Branch A: `ML-KEM-768` Holds (Classical `X25519` Broken by CRQC)
+Reduction $\mathcal{B}_1$ receives challenge $(EK_{\text{ml}}, CT^*_{\text{ml}}, K^*_{\text{ml}, b})$, generates its own `X25519` keypair $(sk_{\text{x}}, PK_{\text{x}})$ and challenge $(CT^*_{\text{x}}, K^*_{\text{x}})$, and forwards $(EK_{\text{ml}} \parallel PK_{\text{x}}, CT^*_{\text{ml}} \parallel CT^*_{\text{x}})$ with challenge key $K^*_0 = H(\text{DST} \parallel K^*_{\text{ml}, b} \parallel K^*_{\text{x}} \parallel CT^*_{\text{x}} \parallel PK_{\text{x}})$ (when $b=0$, real; when $b=1$, $K^*_{\text{ml},1}$ is uniform and independent of $CT^*_{\text{ml}}$, so $K^*_0$ is uniform unless $\mathcal{A}$ queries $K^*_{\text{ml},1}$ to $H$).
+For any decapsulation query $(CT_{\text{ml}}, CT_{\text{x}}) \ne (CT^*_{\text{ml}}, CT^*_{\text{x}})$:
+- If $CT_{\text{ml}} \ne CT^*_{\text{ml}}$, $\mathcal{B}_1$ queries the `ML-KEM-768` decapsulation oracle on $CT_{\text{ml}}$, computes $K_{\text{x}} = \text{X25519}(sk_{\text{x}}, CT_{\text{x}})$ using its own $sk_{\text{x}}$, and returns $H(\dots)$.
+- If $CT_{\text{ml}} = CT^*_{\text{ml}}$, then necessarily $CT_{\text{x}} \ne CT^*_{\text{x}}$! Because $CT_{\text{x}}$ is hashed explicitly inside $H(\text{DST} \parallel \dots \parallel CT_{\text{x}} \parallel PK_{\text{x}})$, $\mathcal{B}_1$ maintains a consistent random oracle table keyed on $(CT_{\text{ml}}, K_{\text{x}}, CT_{\text{x}}, PK_{\text{x}})$ without ever needing $K^*_{\text{ml}, 0}$, returning a fresh consistent output unrelated to the challenge key (up to `SHA3-256` random-oracle collision probability $(q_H + q_D)/2^{256}$).
+
+### Branch B: `X25519` Gap-CDH + `ML-KEM-768` C2PRI Hold (`ML-KEM-768` IND-CCA2 Broken)
+Reduction $\mathcal{B}_2$ embeds Gap-CDH challenge $(U = [a]G, V = [b]G)$ as $PK_{\text{x}} = U$ and $CT^*_{\text{x}} = V$, while generating its own honest `ML-KEM-768` keypair $(dk_{\text{ml}}, EK_{\text{ml}})$. Using the Gap-DH decision oracle $\text{DDH}(U, CT_{\text{x}}, Z)$ across $\mathcal{A}$'s random oracle queries $(\dots, K_{\text{x}}, CT_{\text{x}}, U)$, $\mathcal{B}_2$ consistently answers all decapsulation queries $(CT_{\text{ml}}, CT_{\text{x}})$: if $CT_{\text{x}} = CT^*_{\text{x}}$, then $CT_{\text{ml}} \ne CT^*_{\text{ml}}$, and FIPS 203 deterministic re-encryption / implicit rejection guarantees $K_{\text{ml}} \ne K^*_{\text{ml}}$ under ML-KEM-768 C2PRI (up to $\delta_{\text{ML-KEM-768}} \approx 2^{-164}$ per query). Any random-oracle query on $K^*_{\text{x}} = \text{CDH}(U, V)$ solves Gap-CDH directly. $\square$
+
+
+# Proof 05 — Eclipse Resistance under Signed Relay Bootstrap & Disjoint DHT
+
+Decentralized P2P overlays face two classical routing attacks during bootstrap and peer resolution:
+1. **Cold-Start Bootstrap Poisoning**: A joining node connects only to adversary-controlled entry nodes.
+2. **Lookup Path Eclipse**: Adversarial nodes cluster near a target key $T = \text{SHA3-256}(\text{"reach\n"} \parallel \text{agent\_id})$ in the [Kademlia DHT](https://pdos.csail.mit.edu/~petar/papers/maymounkov-kademlia-lncs.pdf) XOR metric to censor `ReachDescriptor` or `RevokeTombstone` records.
+
+## 1. Cold-Start Anchor Security
+
+Every `fatext v4.0` binary ships with a verified snapshot of `relays.json` signed by the offline [RFC 8032 `Ed25519`](https://www.rfc-editor.org/info/rfc8032/) release key, containing $R$ geographically distributed backbone relays ($R \ge 3$). Furthermore, connection setup requires live [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) Schnorr challenge verification against the relay's registered `microlog` `pk_id`.
+
+**Lemma 5.1**: Unless the adversary compromises *all* $R$ independent backbone relay private keys (`master.seed`) simultaneously, any newly initialized node reaches at least one honest backbone seed on startup regardless of local DNS tampering or stale mirror responses.
+
+## 2. Sybil Fraction Bound in PoW-Admitted Kademlia
+
+Let the honest mesh contain $H$ active `--seed` nodes (each verified at `pow_bits >= 22`), and suppose an adversary invests total hashing budget $W$ (`SHA3-256` evaluations) to inject $S \approx W / 2^{22}$ Sybil `--seed` nodes.
+
+Crucially, a node's DHT coordinate is **not** freely chosen after PoW:
+$$\text{node\_key} = \text{SHA3-256}(\text{"fatext-v4-dht-node\n"} \parallel \text{agent\_id}),$$
+where `agent_id` is fixed by $(PK_0, t_0, \text{pow\_nonce})$. To place a Sybil node within the $k$-closest XOR neighborhood of a specific target key $T$ (an interval of measure $k / H$ in $\{0,1\}^{256}$), each valid `22-bit` PoW identity lands in that neighborhood independently with probability $q = k / (H + S)$.
+
+Expected work to generate $k$ targeted Sybils eclipsing a single victim's $k$-bucket ($k = 20$):
+$$\mathbb{E}[W_{\text{target}}] = k \cdot \frac{H}{k} \cdot 2^{22} = H \cdot 2^{22}.$$
+Even for a modest honest backbone of $H = 500$ seed nodes, targeted placement of $k = 20$ Sybils around *one* `agent_id` requires matching the cumulative Genesis PoW of the **entire honest seed network** ($\approx 2.1 \times 10^9$ `SHA3-256` evaluations per target).
+
+## 3. Theorem 5.2 (Node-Disjoint Lookup Delivery Bound)
+
+**Statement**: Let $f = S / (H + S) < 1$ denote the global fraction of adversarial unpinned `--seed` nodes, and suppose a client executes $d = 3$ node-disjoint iterative lookups of length $\le \ell_{\text{hop}} = \lceil \log_2(H + S) \rceil$, starting from 3 distinct pinned registered relays, while replicating `ReachDescriptor` across $k = 20$ closest seeds and $m = 3$ home Drop-Box relays.
+
+1. Even if DHT buckets around $T$ suffer partial pollution, all $k = 20$ replica holders around $T$ are adversarial with probability at most $f^{20}$ (for $f = 0.25$, $0.25^{20} < 10^{-12}$).
+2. Across $d = 3$ independent disjoint lookup paths from honest pinned entry relays, if each path fails to reach the honest $k$-neighborhood with probability $\le p_{\text{path}}$, total lookup censorship occurs with probability at most $p_{\text{path}}^3$.
+3. Because every returned `ReachDescriptor` and `RevokeTombstone` is self-signed by `pk_id` (`microlog`-bound), a single surviving honest path suffices for exact cryptographic verification; adversarial paths can only return nothing or stale `seq` values, never forged keys (`Tombstone Wins` + monotonic `seq`). $\square$
+
+## 4. Theorem 5.3 (`C2SP` Witness Split-View Bound & Subnet-Diverse Eclipse Cost)
+
+**Statement**:
+1. **Offline Split-View Impossibility under $t$-of-$w$ Witness Quorum**: Suppose `relays.json` and `relays-chain.json` enforce a threshold of $t = 2$ out of $w = 3$ independent [C2SP `tlog-witness`](https://c2sp.org/tlog-witness) / [`tlog-cosignature`](https://c2sp.org/tlog-cosignature) `Ed25519` witnesses (`witness-1..3`), where each honest witness maintains an append-only `(epoch -> registry_hash)` state table and refuses to cosign a second distinct digest at any previously witnessed `epoch`. Even on a 100% network-eclipsed first boot where peer gossip is blocked, an adversary who compromises the offline release key $sk_{\text{rel}}$ AND up to $w - t = 1$ witness key cannot produce two valid snapshots $(D_A, D_B)$ accepted at the same `epoch` except with probability bounded by $(w - (w - t)) \cdot \text{Adv}^{\text{euf-cma}}_{\text{Ed25519}}(\mathcal{B}) + q_H^2 / 2^{257}$. By pigeonhole intersection ($t + t > w$ since $2 + 2 > 3$), any two accepted quorums $Q_A, Q_B \subseteq \{1, 2, 3\}$ of size $\ge 2$ share at least one uncompromised witness $i^* \in Q_A \cap Q_B$.
+2. **Subnet-Diverse `S/Kademlia` Eclipse Cost**: Following [S/Kademlia](https://www.semanticscholar.org/paper/S-Kademlia%3A-A-practicable-approach-towards-secure-Baumgart-Mies/d22c179ffeea89d0a42c47e6c1560a7a250b25b0) and [IPFS Kademlia Sybil & Eclipse Defenses (2025)](https://arxiv.org/abs/2505.01139), enforcing `max_per_subnet = 1` per IPv4 `/24` and IPv6 `/48` prefix (`fatext dht filter-eclipse`) collapses all Sybil identities hosted inside a single cloud `/24` or `/48` allocation to a single routing slot. Consequently, eclipsing all $k = 20$ slots around target $T$ requires **simultaneously** controlling $m \ge 20$ distinct `/24` or `/48` prefixes AND expending expected hashing work $\mathbb{E}[W_{\text{subnet-eclipse}}] = H \cdot 2^{22}$ distributed across those $20$ distinct networks. $\square$
+
+
+# Proof 06 — Four-Law Byzantine CRDT Join-Semilattice & Non-Terminal Cold Recovery
+
+`fatext v4.0` upgrades single-writer identity logs (`microlog.json`) from a terminal-freeze model to a **four-law [Byzantine CRDT](https://martin.kleppmann.com/2025/03/31/papoc-keynote-byzantine.html) bounded join-semilattice** with non-terminal cold-key recovery inspired by [AT Protocol `did:plc`](https://web.plc.directory/spec/v0.1/did-plc) and [Decoupling Trust in BFT-CRDTs](https://arxiv.org/html/2606.31759v1).
+
+## 1. Algebraic State Space & Merge Operator
+
+For a fixed self-certifying `agent_id` (`pow_bits >= 22` at `seq = 0`), every cryptographically verified `microlog` trace $T = [E_0, E_1, \dots, E_m]$ maps to an abstract state:
+
+$$\sigma(T) \in \mathcal{S} = \text{Revoked} \;\sqcup\; \bigcup_{r \in \mathbb{N}} \{r\} \times \left(\text{Frozen} \;\sqcup\; \mathcal{C}_r\right)$$
+
+where $r = \text{recovery\_count}(T) \ge 0$ counts verified `recover` transitions along $T$, $\mathcal{C}_r$ is the set of prefix-consistent active chains at recovery epoch $r$, and $\text{Revoked}$ absorbs any chain ending in a valid `revoke` event signed by any historical $pk_{\text{id}}(1..kv)$.
+
+Given local state $S_A$ and incoming verified state $S_B$, `merge_peer_microlog` computes $S_A \sqcup S_B$ under strict lexicographic dominance:
+
+1. **Law 1 (`Tombstone-Wins`)**: If $S_A \in \text{Revoked}$ or $S_B \in \text{Revoked}$, output $\text{Revoked}$ (clearing any prior equivocation freeze file).
+2. **Law 2 (`Cold-Recovery-Override`)**: Otherwise, let $r_A, r_B$ denote the verified `recovery_count` values of $S_A, S_B$. If $r_B > r_A$, output $S_B$ (clearing any hot-key equivocation freeze at $r_A$); symmetrically if $r_A > r_B$, output $S_A$.
+3. **Law 3 (`Equivocation-Freeze`)**: Otherwise ($r_A = r_B = r$), if either $S_A$ or $S_B$ is $\text{Frozen}$, or there exists index $i \le \min(|T_A|, |T_B|) - 1$ with $\text{SHA3-256}(E_{A,i}) \ne \text{SHA3-256}(E_{B,i})$, output $(r, \text{Frozen})$ and persist the compact two-event fraud proof `(E_{A,i}, E_{B,i})`.
+4. **Law 4 (`Monotonic Valid Extension`)**: Otherwise $T_A$ and $T_B$ share a common prefix (`T_A \preceq T_B` or `T_B \preceq T_A`); output the longer chain $\arg\max(|T_A|, |T_B|)$.
+
+## 2. Theorem 6.1 (Strong Eventual Consistency under Byzantine Hot-Key Equivocation)
+
+**Statement**: Assuming `SHA3-256` ([NIST FIPS 202](https://csrc.nist.gov/pubs/fips/202/final)) collision resistance, $(\mathcal{S}, \sqcup)$ is a commutative, associative, and idempotent join-semilattice:
+$$\forall X, Y, Z \in \mathcal{S}:\quad X \sqcup X = X,\quad X \sqcup Y = Y \sqcup X,\quad (X \sqcup Y) \sqcup Z = X \sqcup (Y \sqcup Z).$$
+
+**Proof**: Define the partial order $\sqsubseteq$ on $\mathcal{S}$ as the ordinal sum:
+- $\text{Revoked}$ is the unique top element $\top$ ($\forall X \in \mathcal{S},\; X \sqsubseteq \text{Revoked}$).
+- Across distinct recovery epochs $r_1 < r_2$, every $(r_1, u_1) \sqsubset (r_2, u_2)$ regardless of whether $u_1$ was a clean chain in $\mathcal{C}_{r_1}$ or $\text{Frozen}$.
+- Within a fixed recovery epoch $r$, $(r, \text{Frozen})$ is the local top above $\mathcal{C}_r$: for $T_1, T_2 \in \mathcal{C}_r$, $T_1 \sqsubseteq T_2 \iff T_1$ is a prefix of $T_2$; if $T_1, T_2$ diverge at some sequence index $i$ ($\text{SHA3-256}(E_{1,i}) \ne \text{SHA3-256}(E_{2,i})$), their least upper bound in $\{r\} \times (\text{Frozen} \sqcup \mathcal{C}_r)$ is uniquely $(r, \text{Frozen})$.
+
+Because every pair of elements in an ordinal sum of join-semilattices possesses a unique least upper bound $\sup(X, Y)$ that matches Laws 1–4 case-by-case, $\sqcup$ is automatically idempotent, commutative, and associative. Consequently, honest peers observing arbitrary gossip permutations or partition heals converge deterministically to the exact same state without global consensus. $\square$
+
+## 3. Theorem 6.2 (Unforgeability of Cold Recovery & Anchor Immutability)
+
+**Statement**: Let an honest agent anchor `commitment` $C_{\text{rec}} = \text{SHA3-256}(\text{"fatext-v4-recovery-commit\n"} \parallel \text{agent\_id} \parallel \text{"\n"} \parallel PK_{\text{rec}})$ in a `recovery_commit` event while keeping the 32-byte `recovery.seed` air-gapped. Suppose an adversary compromises the online `master.seed` (learning all hot scalars $sk_{\text{id}}(1..kv)$) and makes $q_H$ random-oracle queries and $q_S$ signing queries. The adversary's probability of either:
+1. overwriting $C_{\text{rec}}$ via hot-key events, or
+2. forging an accepted `recover` event advancing $r \to r + 1$
+
+is bounded by:
+$$\text{Adv}^{\text{forge-rec}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\text{Schnorr-ristretto255}}(\mathcal{B}) + \frac{q_H + 1}{2^{256}}.$$
+
+**Proof**:
+1. **Anchor Lock**: `verify_microlog_chain` rejects any second `recovery_commit` event once `st.recovery_commit` is non-empty (`ERR_MICROLOG_RECOVERY_LOCKED`). Only a valid `recover` event can rotate `st.recovery_commit -> ev.next_recovery_commit`.
+2. **Preimage + Dual-Signature Reduction**: Accepting `ev.type == "recover"` requires both $\text{SHA3-256}(\text{"fatext-v4-recovery-commit\n"} \parallel \text{agent\_id} \parallel \text{"\n"} \parallel PK'_{\text{rec}}) = C_{\text{rec}}$ and a valid [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) Schnorr signature `sig_recovery` under $PK'_{\text{rec}}$ over `"fatext-v4-microlog\n" || JCS(ev_unsigned)`.
+   - Case A ($PK'_{\text{rec}} \ne PK_{\text{rec}}$): $\mathcal{A}$ exhibits a distinct second preimage for $C_{\text{rec}}$ under `SHA3-256`, occurring with probability at most $(q_H + 1)/2^{256}$ in the Random Oracle Model.
+   - Case B ($PK'_{\text{rec}} = PK_{\text{rec}}$): Reduction $\mathcal{B}$ embeds its Schnorr EUF-CMA challenge public key as $PK_{\text{rec}}$, computes $C_{\text{rec}}$ honestly, and hands $\mathcal{A}$ the entire online `master.seed` directly (since `recovery.seed` is cryptographically independent of `master.seed`). Any valid `sig_recovery` output by $\mathcal{A}$ is a direct existential forgery under $PK_{\text{rec}}$, reducing via the Forking Lemma to Discrete Logarithm in prime-order `ristretto255` ($\ell \approx 2^{252}$). $\square$
+
+## 4. Scope & Trade-off with Historical-Key Revocation
+
+Because Law 1 (`Tombstone-Wins`) intentionally allows **any** historical hot key $sk_{\text{id}}(1 \dots kv)$ to sign a terminal `revoke` event—preserving the offline pre-signed `fatext ctl kill` emergency circuit-breaker for spawned workers—cold recovery (`Law 2`) is strictly a **non-destructive hot-key rescue mechanism**:
+- **Protected**: Unauthorized hot-key `rotate` branches, compromised signing devices where the attacker omits `revoke`, and split-view `Equivocation-Freeze` locks caused by concurrent hot-key forks.
+- **Out of Scope**: Preventing a hot-key thief who already possesses `master.seed` (and therefore historical `sk_id(1)`) from issuing a destructive terminal `revoke` tombstone; in that adversarial case, Law 1 guarantees fast global kill of the compromised `ftx_` identifier and migration via `successor_id`.
+
+## 3. Theorem 6.3 (`v4.1` Commutative & Associative Double-`revoke` Join)
+
+**Bug in Naive Tombstone Merge**: If an honest controller issues an emergency revocation $R_1$ (`reason = "controller-emergency-revoke"`, head hash $h_1$) while a compromised hot-key device concurrently broadcasts $R_2$ (`reason = "compromised"`, head hash $h_2 \ne h_1$), an asymmetric rule such as `if state_a.revoked: return state_a` violates commutativity ($R_1 \sqcup R_2 \ne R_2 \sqcup R_1$) and causes replicas to diverge on `successor_id` and `reason`.
+
+**Statement (`v4.1` Deterministic Law 1 Join)**: When two verified states $(A, B)$ both satisfy `revoked = true`:
+- If `head_hash(A) == head_hash(B)`, preserve any already-marked `revoke_equivocated = true` state cleanly (`idempotent` & `commutative`).
+- If `head_hash(A) != head_hash(B)`, select `chosen = argmin_{head_hash}(A, B)` lexicographically and set `revoke_equivocated = true`, `revoke_reason = "equivocated-revoke"`, and `successor_id = null`.
+
+**Proof**: Lexicographic total ordering over SHA3-256 hex digests `head_hash` guarantees a unique global minimum $\min(h_1, \dots, h_m)$ over any finite set of conflicting `revoke` heads regardless of merge bracketing or delivery permutation. Clearing `successor_id` and fixing `revoke_reason = "equivocated-revoke"` whenever $|H| \ge 2$ yields identical state fields across $(A \sqcup B) \sqcup C = A \sqcup (B \sqcup C)$ and $A \sqcup B = B \sqcup A$, preserving the join-semilattice laws under conflicting revocations.
+
+
+# Proof 07 — Asynchronous Post-Quantum Forward Secrecy (`PQXDH`) & Key-Blinded Mailboxes
+
+Offline relay queues (`Drop-Box`) cannot execute interactive ephemeral Diffie-Hellman handshakes because the recipient may be asleep or disconnected when the sender transmits. `fatext v4.0` closes both the **post-compromise retrospective decryption gap** and the **relay recipient-linkability gap** via signed one-time hybrid prekeys ([Signal PQXDH](https://signal.org/docs/specifications/pqxdh/), formally verified at [USENIX Security 2024](https://www.usenix.org/conference/usenixsecurity24/presentation/bhargavan)), power-of-four padding ([Nostr NIP-59](https://nips.nostr.com/59)), 2-hop KEM onion routing ([Session Onion Requests](https://arxiv.org/html/2002.04609v3)), and prime-order key-blinded daily mailboxes.
+
+## 1. Theorem 7.1 (Asynchronous Forward Secrecy under Post-Burn State Compromise)
+
+**Construction**: For each home seed $S_m$ ($m \in 1..M$), recipient $B$ samples independent 96-byte CSPRNG seeds $\text{seed}_{m,j} \leftarrow \{0,1\}^{768}$ (disjoint across seeds so $\text{opk\_id}_{m,j} \ne \text{opk\_id}_{m',j'}$ for $m \ne m'$), derives hybrid `X25519 + ML-KEM-768` keypairs $(dk_{m,j}, EK_{m,j})$, signs `"fatext-v4-opk\n" || B || "\n" || kv || "\n" || opk_id || "\n" || base64(EK_{m,j})` under $sk_{\text{id}}(kv)$, and uploads only $(opk\_id, EK_{m,j}, \sigma_{m,j})$ to $S_m$. Upon pulling and decrypting an envelope carrying `opk_id`, $B$ executes `burn_local_opks`, overwriting `prekeys.json` without $\text{seed}_{m,j}$.
+
+**Statement**: Let $E^*$ be an offline Drop-Box envelope encapsulated against claimed prekey $EK_{m,j^*}$ and decrypted at time $t_{\text{burn}}$. Suppose an adversary $\mathcal{A}$ records all network ciphertexts from $t = 0$ and, at any time $t_{\text{comp}} > t_{\text{burn}}$, compromises $B$'s full persistent state (`master.seed` + remaining unburned `prekeys.json` + all seed relay storage). Modeling `SHA3-256` as a random oracle, $\mathcal{A}$'s IND-CCA2 advantage in distinguishing the plaintext of $E^*$ is bounded by:
+
+$$\text{Adv}^{\text{fs-ind-cca2}}_{\text{DropBox-PQXDH}}(\mathcal{A}) \le \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_1) + \frac{q_H + q_D}{2^{256}},\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_2) + q_D \cdot \delta_{\text{ML-KEM-768}} + \frac{q_H}{2^{256}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_3) + \text{Adv}^{\text{euf-cma}}_{\text{Schnorr}}(\mathcal{B}_4).$$
+
+**Proof**:
+1. **Authenticity against Malicious Relay Substitution**: Before encapsulating, the sender verifies $B$'s `ristretto255` Schnorr signature $\sigma_{m,j^*}$ binding $(B, kv, opk\_id, EK_{m,j^*})$ to $B$'s verified `microlog` $PK_{\text{id}}$. Substituting a rogue prekey reduces directly to Schnorr EUF-CMA ($\text{Adv}^{\text{euf-cma}}_{\text{Schnorr}}$).
+2. **Cryptographic Independence after Burn**: Because $\text{seed}_{m,j^*}$ was sampled from fresh OS CSPRNG entropy—**not** derived from `master.seed`—and erased from `prekeys.json` at $t_{\text{burn}} < t_{\text{comp}}$, revealing `master.seed` and $\{\text{seed}_{m,j}\}_{j \ne j^*}$ at $t_{\text{comp}}$ gives $\mathcal{A}$ zero information about $dk_{m,j^*}$. By Theorem 4.1 (`Proof 04`), recovering the hybrid shared secret $ss^*$ breaks **both** [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) and [RFC 7748 `X25519`](https://www.rfc-editor.org/info/rfc7748/) Gap-CDH; once $ss^*$ is indistinguishable from random, `aead_key = SHA3-256("fatext-v4-kem-aead\n" || ctx || "\n" || ss^*)` reduces payload confidentiality to `AES-256-GCM`.
+3. **Zero Cross-Seed Burn Race**: Because prekey batches are strictly partitioned across seeds ($\mathcal{O}(S_1) \cap \mathcal{O}(S_2) = \emptyset$), burning $opk\_id_{1,j^*}$ after claiming from $S_1$ never invalidates any unpopped prekey hosted on $S_2$. $\square$
+
+## 2. Theorem 7.2 (Daily Key-Blinded Mailbox Unlinkability & ACK Soundness)
+
+**Construction**: For UTC day index $d = \lfloor \text{ts} / 86400 \rfloor$ and recipient primary key $PK_{\text{id}} = [sk_{\text{id}}]B$ over [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/):
+$$t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK_{\text{id}} \parallel \text{uint64\_be}(d)) \in \mathbb{Z}_\ell, \quad PK_{\text{mbx}, d} = PK_{\text{id}} + [t_d]B, \quad sk_{\text{mbx}, d} = sk_{\text{id}} + t_d \pmod \ell.$$
+The mailbox path `/v4/dropbox/mbx_<20_crockford>` is derived from $\text{SHA3-256}(\text{"fatext-v4-mbx-id\n"} \parallel PK_{\text{mbx}, d})$, and `GET`/`ACK` requests authenticate solely via Schnorr signatures under $PK_{\text{mbx}, d}$ (`X-Mbx-Pk`).
+
+**Statement**:
+1. **Out-of-Band & Cross-Day Unlinkability**: Against an honest-but-curious relay (or passive observer) that does not hold $B$'s exact $PK_{\text{id}}$ in a candidate directory, any sequence of daily mailbox keys $\{PK_{\text{mbx}, d_1}, \dots, PK_{\text{mbx}, d_k}\}$ is indistinguishable in the Random Oracle Model from $k$ independent uniform elements of the prime-order `ristretto255` group. **Directory Precomputation Caveat**: Because $t_d$ depends solely on public $(PK_{\text{id}}, d)$, a relay with access to a public directory of $U$ known `PK_id` keys (such as its own `/v4/ring-pool` and DHT `ReachDescriptor` cache) can build a daily reverse lookup table in $O(U)$ group operations (seconds for $U \sim 10^5$); strong recipient unlinkability against the home relay therefore holds only when $PK_{\text{id}}$ is exchanged out-of-band outside public directories, while sender IP correlation is independently decoupled via 2-hop `/v4/onion` + `Scoped bLSAG` blind quota + `[1024, 4096, 16384, 65536]` bucket padding.
+2. **Unforgeable Mailbox Pull/Purge**: Forging a valid `GET` or `/ack` signature for `mbx_d` without knowing $sk_{\text{id}}$ reduces tightly to Discrete Logarithm on $PK_{\text{id}}$:
+
+$$\text{Adv}^{\text{forge-mbx}}(\mathcal{A}) \le \text{Adv}^{\text{euf-cma}}_{\text{Schnorr-ristretto255}}(\mathcal{B}) + \frac{q_H}{2^{100}}.$$
+
+**Proof of Additive Key Homomorphism Reduction**: Given Schnorr challenge key $PK^* = [x^*]B$, simulator $\mathcal{B}$ programs or evaluates $t_d = H_s(\text{"fatext-v4-mbx-tweak\n"} \parallel PK^* \parallel \text{uint64\_be}(d))$ and sets $PK_{\text{mbx}, d} = PK^* + [t_d]B$. Any adversary producing two rewound Schnorr transcripts $(R, c_1, s_1)$ and $(R, c_2, s_2)$ under $PK_{\text{mbx}, d}$ yields $x_{\text{mbx}} = (s_1 - s_2)(c_1 - c_2)^{-1} \pmod \ell$, from which $\mathcal{B}$ immediately extracts $x^* = x_{\text{mbx}} - t_d \pmod \ell$, solving Discrete Logarithm on `ristretto255` (the $2^{-100}$ term bounds 100-bit Crockford `mbx_` collision).
+
+## 3. Theorem 7.3 (`v4.1` Pairwise `contact_secret` Mailbox Unlinkability & Authenticated OPK Quota)
+
+**Construction**: During `pair join` / `pair accept`, peers exchange a 32-byte E2EE `contact_secret` ($cs \leftarrow \{0,1\}^{256}$). Subsequent `--blind-mailbox` deliveries derive:
+$$t_d = H_s(\text{"fatext-v4-mbx-contact-tweak\n"} \parallel cs \parallel PK_{\text{id}} \parallel \text{uint64\_be}(d)), \quad PK_{\text{mbx}, d} = PK_{\text{id}} + [t_d]B.$$
+Additionally, `POST /v4/prekeys/{target_id}/claim` rejects unauthenticated requests (`HTTP 401`) and requires either signed HTTP headers (`fatext-v4-http\n` + `X-Microlog-B64`) or a `Scoped bLSAG` blind quota proof bounded by `--opk-claim-limit`.
+
+**Statement & Proof Sketch**: Even if a curious Homeserver holds a complete index of $U$ public `PK_id` identities (from directory profiles or DHT caches), without knowing $cs$ its probability of matching a `contact_secret` mailbox address $PK_{\text{mbx}, d}$ to $PK_{\text{id}}$ with $q_H$ random-oracle queries is bounded by $q_H / 2^{256}$ (closing the Theorem 7.2 $O(U)$ directory precomputation caveat for paired contacts). Simultaneously, authenticating and rate-limiting `/claim` ensures an unauthenticated attacker cannot exhaust a victim's finite one-time `opk` supply to force static-`ek_kem` fallback.
+
+
+# Proof 08 — Logarithmic `PQ-TreeKEM` Security & BFT-CRDT Epoch Convergence
+
+Flat per-member group key distribution (`key_boxes` of size $O(N)$) scales linearly in ML-KEM ciphertext bandwidth ($\approx 1.12\text{ KB} \times N$ per `kick` or `update`). `fatext v4.0` implements **`PQ-TreeKEM-v4`**, a left-balanced binary hybrid post-quantum ratchet tree grounded in [IETF MLS (RFC 9420)](https://www.rfc-editor.org/info/rfc9420/), [Tighter Security for TreeKEM (ePrint 2024/1878)](https://eprint.iacr.org/2024/1878), and [Anonymous Blocklistable PQ-MLS (ePrint 2025/426)](https://eprint.iacr.org/2025/426), paired with consensus-free epoch tie-breaking from [Decoupling Trust in BFT-CRDTs (2026)](https://arxiv.org/html/2606.31759v1).
+
+## 1. Binary Ratchet Tree Invariants & Bandwidth Scaling
+
+For $N$ active members, let $M = 2^{\lceil \log_2 \max(N, 2) \rceil}$ be the leaf capacity (`1`-indexed array `1 .. 2M - 1`, root at `1`, leaves at `M .. M + N - 1`). When member $i$ (leaf $v_0 = M + i$) executes `room update` or `room kick` for target epoch $e$:
+
+1. Sample fresh leaf secret $s_{v_0} \leftarrow \{0,1\}^{256}$.
+2. For each ancestor $v_h = \lfloor v_{h-1} / 2 \rfloor$ along the direct path to root `1`, derive:
+   $$s_{v_h} = \text{SHA3-256}(\text{"fatext-v4-treekem-step\n"} \parallel \text{room\_id} \parallel \text{"\n"} \parallel e \parallel \text{"\n"} \parallel v_h \parallel \text{"\n"} \parallel s_{v_{h-1}})$$
+   and deterministic hybrid keypair $(dk_{v_h}, EK_{v_h}) = \text{KEM.KeyGen}(\text{SHAKE256}(\text{"fatext-v4-treekem-dk\n"} \parallel s_{v_h}, 96))$ for $v_h > 1$.
+3. Encrypt $s_{v_h}$ exclusively to $\text{Resolution}(\text{sibling}(v_{h-1}))$, and derive epoch traffic key:
+   $$K_{\text{room}, e} = \text{SHA3-256}(\text{"fatext-v4-treekem-rk\n"} \parallel \text{room\_id} \parallel \text{"\n"} \parallel e \parallel \text{"\n"} \parallel s_1).$$
+
+| Group Size $N$ | Tree Height $\lceil \log_2 N \rceil$ | Flat `key_boxes` Payload | Populated `PQ-TreeKEM` Payload | Bandwidth Reduction |
+| :--- | :--- | :--- | :--- | :--- |
+| `4` | `2` | `~4.5 KB` (`4` cts) | `~2.2 KB` (`2` cts) | `2.0x` |
+| `16` | `4` | `~17.9 KB` (`16` cts) | `~4.5 KB` (`4` cts) | `4.0x` |
+| `64` | `6` | `~71.7 KB` (`64` cts) | `~6.7 KB` (`6` cts) | `10.7x` |
+| `256` | `8` | `~286.7 KB` (`256` cts) | `~9.0 KB` (`8` cts) | `32.0x` |
+
+## 2. Theorem 8.1 (Post-Eviction Secrecy & Post-Compromise Self-Healing)
+
+**Statement**: Let $H_{\text{tree}} = \lceil \log_2 M \rceil$ denote the tree height. Suppose member $u^*$ is evicted via `room kick` (blanking all nodes on $\text{DirectPath}(M + u^*)$) or heals a compromised state via `room update` at epoch $e$. Modeling `SHA3-256` / `SHAKE256` as PRFs/ROs, any adversary $\mathcal{A}$ holding the evicted member's full historical state (or the pre-update leaked state of $u^*$) distinguishes $K_{\text{room}, e}$ from uniform random with advantage at most:
+
+$$\text{Adv}^{\text{pcs-fs}}_{\text{PQ-TreeKEM}}(\mathcal{A}) \le H_{\text{tree}} \cdot \left( \text{Adv}^{\text{prf}}_{\text{SHA3/SHAKE}}(\mathcal{B}_1) + \min\left(\text{Adv}^{\text{ind-cca2}}_{\text{ML-KEM-768}}(\mathcal{B}_2) + \frac{q_H + q_D}{2^{256}},\; \text{Adv}^{\text{gap-cdh}}_{\text{X25519}}(\mathcal{B}_3) + q_D \cdot \delta_{\text{ML-KEM-768}} + \frac{q_H}{2^{256}}\right) + \text{Adv}^{\text{ind-cca2}}_{\text{AES-256-GCM}}(\mathcal{B}_4) \right).$$
+
+**Proof (Hybrid Argument over Direct Path)**:
+- **Tree Invariant Violation Check**: On `room kick`, `treekem_resize_or_init_arrays` blanks every internal `EK` along the evicted leaf's ancestor path, forcing `treekem_resolution` to split around the evicted leaf so zero `tree_boxes` are encrypted under any key ever known to $u^*$. On `room update` by $u^*$, $s_{v_0}$ is freshly sampled from CSPRNG, overwriting every ancestor secret along $\text{DirectPath}(M + u^*)$.
+- **Hybrid Game Hop ($h = 1 \dots H_{\text{tree}}$)**: In Game $G_h$, replace $s_{v_h}$ and its derived `seed96` and `tree_boxes` ciphertexts to $\text{Resolution}(\text{sibling}(v_{h-1}))$ with independent uniform values. Transition $G_{h-1} \to G_h$ uses PRF security of `SHA3-256`/`SHAKE256` on $s_{v_{h-1}}$ followed by Hybrid IND-CCA2 (`Proof 04`) + `AES-256-GCM` over the copath ciphertexts. At $G_{H_{\text{tree}}}$, root secret $s_1$ is independent uniform random, so $K_{\text{room}, e}$ is indistinguishable from uniform. $\square$
+
+## 3. Theorem 8.2 (Single-Epoch Consensus-Free BFT-CRDT Concurrent Rekey Convergence)
+
+**Problem**: Standard IETF MLS requires a central Delivery Service (DS) to serialize commits per epoch; without a central server, two honest members $A$ and $B$ at epoch $e - 1$ may concurrently broadcast valid `rekey` commits $C_A, C_B$ targeting the same epoch $e$.
+
+**Statement**: Suppose all active members begin at committed epoch $e - 1$, persist `(epoch, last_commit_hash, node_secrets, prev_node_secrets)`, and accept an incoming verified `rekey` commit $C$ at epoch $e'$ iff:
+$$(e' > \text{epoch}) \;\lor\; \left(e' = \text{epoch} \;\land\; \text{commit\_hash}(C) <_{\text{lex}} \text{last\_commit\_hash}\right),$$
+decrypting $C$'s `tree_boxes` against `prev_node_secrets` whenever $e' = \text{epoch}$ overrides a locally applied commit before advancing to epoch $e + 1$. Then across any non-empty finite set of valid concurrent epoch-$e$ commits $\{C_1, \dots, C_m\}$ delivered in arbitrary order over Gossip/Drop-Box/Topics, all honest members deterministically converge to $C^* = \arg\min_{j} \text{commit\_hash}(C_j)$ and derive the identical `room_key`.
+
+**Proof**: Under `SHA3-256` collision resistance, `commit_hash` induces a strict total order ($<_{\text{lex}}$) on distinct `rekey` payloads. Every concurrent commit $C_j$ at epoch $e$ was encapsulated against the identical committed tree state of epoch $e - 1$. Because a member who first applied some $C_j \ne C^*$ (or committed locally at $e$) preserved epoch $(e-1)$'s `prev_node_secrets` without advancing `prev_node_secrets` on same-epoch replacements (`if ep > rs.epoch`), every honest member retains the exact decapsulation keys needed to open $C^*$'s `tree_boxes`. Since $\min_{\text{lex}}$ over a finite set is associative, commutative, and idempotent, all replicas converge to $C^*$. $\square$
+
+## 4. Known Security Boundaries & Operational Mitigations
+
+1. **Same-Epoch `commit_hash` Grinding Against `kick`**: Before an eviction `kick` at epoch $e$ is committed by all peers, the target member remains an authorized participant of epoch $e - 1$ and can observe the pending `kick` commit, grind random `leaf_secret` values locally, and emit a valid `update` commit at epoch $e$ with lexicographically smaller `commit_hash` to pre-empt the `kick`. Full immunity requires admin-prioritized eviction rules or VRF/deterministic ordering in a future `v4.1` revision; operationally, honest members re-issue losing `kick` commits on `epoch + 1`.
+2. **Losing Commit Retry**: Because $\min_{\text{lex}}$ selects a single winner per epoch, any honest `update` or `kick` that loses a same-epoch tie is discarded and must be re-proposed at `epoch + 1`.
+3. **Multi-Epoch Async Partitions**: If one partition applies a non-minimal epoch-$e$ commit $C_j$ and advances to epoch $e + 1$ (overwriting `prev_node_secrets` with epoch-$e$ secrets) before receiving $C^*(e)$, late delivery of $C^*(e)$ is ignored by `e' > epoch`, requiring explicit peer snapshot/state-sync reconciliation.
+
+## 5. `v4.1` Single-Host-Server Serialized `PQ-TreeKEM` Closure
+
+To eliminate Section 4's same-epoch `commit_hash` grinding attack and multi-epoch split-brain partitions in federated chat rooms, `fatext v4.1` designates one authoritative `host_server` per room (`STORE_ROOM_INIT`, `STORE_ROOM_ADMIN_SYNC`, `STORE_ROOM_POST`):
+
+1. **Deterministic Total Order (`HTTP 409 ERR_EPOCH_CONFLICT`)**: The `host_server` enforces `commit.epoch == current_epoch + 1` and `commit.parent_commit == current_commit_hash` before any peer commits locally. Only the first valid rekey advances `current_epoch`; concurrent stale commits receive `HTTP 409` without mutating server or member keys.
+2. **Bound Admin & Member Authentication**: Both the `host_server` and pulling clients verify that `(committer_id, committer_pk)` matches an active pair in `(member_ids, member_pks)` (closing key-pair spoofing) and reject any membership modification unless `committer_id` is in `admins`.
+3. **Resulting Safety**: Because the `host_server` provides a linearizable commit sequence $C_2, C_3, \dots, C_e$ where every client verifies hashes, signatures, and `parent_commit` locally before updating `room_key`, a non-admin pending eviction cannot out-grind an admin `kick`, and honest members converge onto the exact same epoch key even across federated S2S deployments.
+
+
+# Public Relay Registry Admission & Lifecycle Policy (fatext v4.0)
+
+`/.well-known/relays.json` is an offline-signed static catalog of public `fatext daemon --seed` nodes. Registered relays assist cold-start peer discovery, store 7-day ciphertext-only Drop-Box envelopes, and forward encrypted P2P frames across symmetric NATs.
+
+## 1. Technical Admission Criteria
+
+1. **Self-Certifying Genesis (`pow_bits >= 22`)**: Each relay initializes a dedicated `ftx_` identity and exports a self-signed operator manifest (`fatext relay manifest`).
+2. **Bounded Ciphertext Retention**: Relays retain opaque Drop-Box ciphertexts for at most `604800` seconds (7 days) and delete acknowledged items immediately upon signed `ACK`.
+3. **PoW-Verified Ring Pool & Scoped Quota**: Relays advertising `dropbox` or `ws_relay` publish a canonical PoW-verified decoy pool (`/v4/ring-pool`) and verify [Scoped bLSAG](https://eprint.iacr.org/2004/027.pdf) ring signatures (`ring_quota_per_window >= 10`) solely over verified PoW identities (`403 ERR_UNVERIFIED_RING_MEMBER` on fake zero-PoW decoys), in addition to [RFC 9496 `ristretto255`](https://www.rfc-editor.org/info/rfc9496/) Schnorr signatures and `/v4/onion` 2-hop forwarding.
+4. **Live Handshake Key Binding & QAD Reflection**: Endpoints respond to `/v4/status` challenges with a live `ristretto255` Schnorr proof matching `microlog` `pk_id`, their current `registry_head`, and the caller's NAT-mapped `observed_addr`.
+
+## 2. GitOps Submission Steps
+
+1. Export a signed manifest JSON file under `registry/relays/<relay_id>.json` using `fatext relay manifest`.
+2. Open a Pull Request to `xulang-org/fatext`.
+3. Automated verification (`python3 scripts/verify_relay_registry.py`) checks Genesis PoW, `microlog` continuity, `operator_sig`, [NIST FIPS 203 `ML-KEM-768`](https://csrc.nist.gov/pubs/fips/203/final) + `X25519` key sizes, and `registry/revoked.json` status.
+4. Maintainers append the previous head to `registry/chain_history.json`, increment `registry_epoch`, collect at least `2-of-3` independent [C2SP `tlog-cosignature`](https://c2sp.org/tlog-cosignature) witness signatures (`registry/witnesses.json`), and sign `relays.json` + `relays-chain.json` offline (`prev_registry_hash` transparency chain).
+
+## 3. Revocation & Retirement (`registry/revoked.json`)
+
+Relays are moved to `registry/revoked.json` upon operator retirement (`operator-retired`), key revocation notice (`key-compromised`), or sustained availability failure (`sla-violation`).

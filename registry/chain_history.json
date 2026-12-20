@@ -1,0 +1,72 @@
+{
+  "head_op_summary": "checkpoint:3-active-seeds-1-revoked",
+  "historical_epochs": [
+    {
+      "epoch": 1,
+      "generated_at": 1790400000,
+      "op_summary": "genesis:seed-backbone-init",
+      "state_hash": "54e421772b573f3ac5843f2979f3684d6e32e683ab59d090f3954b6ee62aef60"
+    },
+    {
+      "epoch": 2,
+      "generated_at": 1790800000,
+      "op_summary": "admit:ftx_seed_alpha_v4",
+      "state_hash": "f608da058ecdf18c008f5ddecb81108bfbfdaa7a2b605c1a0d1aaf83797f13d0"
+    },
+    {
+      "epoch": 3,
+      "generated_at": 1791200000,
+      "op_summary": "admit:ftx_seed_eu_v4",
+      "state_hash": "0e83fc13ed175d1560094c37fdca950f762b34a87e9c1b4372cc8b0ce554317e"
+    },
+    {
+      "epoch": 4,
+      "generated_at": 1791600000,
+      "op_summary": "admit:ftx_seed_apac_v4",
+      "state_hash": "0a8b030fb8ae15ce038f86fb75ac068d86780b3e78e0073587d62e97f49cf0e5"
+    },
+    {
+      "epoch": 5,
+      "generated_at": 1792000000,
+      "op_summary": "rotate:ftx_seed_alpha_v4:kv2",
+      "state_hash": "e65724bc2c5a266bfb2aec64e3c01ed8e8f35449813d0b5185612d578f9c6fc3"
+    },
+    {
+      "epoch": 6,
+      "generated_at": 1792400000,
+      "op_summary": "admit:ftx_9r0k3d7m2x8p4q1w6z5v",
+      "state_hash": "9425f684b46b2d9af58432cfa8697430046d37a1d9c3ff9405768b7f1c2d9beb"
+    },
+    {
+      "epoch": 7,
+      "generated_at": 1792800000,
+      "op_summary": "update:quota-policy-v4.1",
+      "state_hash": "a4a96c0c4ba964b3d587b13901d25faf15c2fc92299f305231b661ae0b2cbda3"
+    },
+    {
+      "epoch": 8,
+      "generated_at": 1793200000,
+      "op_summary": "admit:ftx_qhcbs47r5g4f0w37j9x0",
+      "state_hash": "bd234ecf87e6957f999fe6a96aea0040be06b34250cd6ff5015cf9c5dce40123"
+    },
+    {
+      "epoch": 9,
+      "generated_at": 1793600000,
+      "op_summary": "admit:ftx_ytw1zg8g68p3am2bkvs8",
+      "state_hash": "34f37e52ebba38153de9729b30cd9cd401443670474d3aafda0fed97f49c95f0"
+    },
+    {
+      "epoch": 10,
+      "generated_at": 1794000000,
+      "op_summary": "admit:ftx_x3r0tkvf86mazvqnwyfy",
+      "state_hash": "b741575cf27c793e37d2a430e59a5fcd26ad68d3e660bc9577b4e052dd3f1a76"
+    },
+    {
+      "epoch": 11,
+      "generated_at": 1794400000,
+      "op_summary": "revoke:ftx_9r0k3d7m2x8p4q1w6z5v",
+      "state_hash": "cb472c21f4af71b08f4846cca7c14c3c79e201709c7d9d3ceec101ca9099ac86"
+    }
+  ],
+  "v": 4
+}
