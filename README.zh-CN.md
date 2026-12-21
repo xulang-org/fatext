@@ -34,6 +34,11 @@ make verify
 FATEXT_PRODUCTION=1 FATEXT_OFFICIAL_KEY_SEED_HEX=<64-hex> python3 scripts/sign_static_artifacts.py --www www --production
 ```
 
+
+## 参考文献与致谢
+
+本仓库涉及的学术论文、技术规范与开放标准完整致谢清单见 [REFERENCES.md](REFERENCES.md)（每次正式发布前强制核对并更新）。
+
 ## 许可证
 
 本项目采用 [Xu Commercial License 1.0](LICENSE) 商业授权协议（个人学习、非商业与评估用途免费；任何商业、企业、生产环境使用及 AI/ML 训练与数据挖掘均需获取书面商业授权，详见 [xulang.org](https://xulang.org)）。
