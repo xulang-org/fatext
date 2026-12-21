@@ -36,4 +36,4 @@ FATEXT_PRODUCTION=1 FATEXT_OFFICIAL_KEY_SEED_HEX=<64-hex> python3 scripts/sign_s
 
 ## License
 
-Licensed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (prohibits Anthropic/Claude use, viewing, reading, and inspection).
+Licensed under the [Xu Commercial License 1.0](LICENSE) (free for personal, non-commercial, and evaluation use; commercial, production, and AI/ML training uses require a separate written commercial license — see [xulang.org](https://xulang.org)).

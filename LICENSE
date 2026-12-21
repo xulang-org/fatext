@@ -1,99 +1,68 @@
-MIT + NO CLAUDE License (MITNC-1.0)
-SPDX-License-Identifier: LicenseRef-MITNC-1.0
+Xu Commercial License 1.0
+SPDX-License-Identifier: LicenseRef-Xu-Commercial-1.0
 
-Copyright (c) 2026 xulang-org
+Copyright (c) 2026 xulang-org (Xu Authors). All rights reserved.
 
-Permission is hereby granted, free of charge, to any person or entity —
-EXCEPT any Excluded Party defined below — obtaining a copy of this
-software, source code, research, prose, documentation, benchmarks,
-datasets, weights, configurations, and associated files (the "Work"),
-to deal in the Work without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, sublicense,
-and/or sell copies of the Work, and to permit persons to whom the Work
-is furnished to do so, subject to the following conditions:
+This license governs your access to, copying, compilation, modification, and
+use of this software, source code, documentation, specifications, benchmarks,
+examples, design assets, configurations, and associated files (the "Work").
 
-1. NOTICE, SCOPE ACROSS VERSIONS, AND FLOW-DOWN.
-   The above copyright notice, this permission notice, and Section 2
-   (NO CLAUDE EXCLUSION) shall be included in all copies or substantial
-   portions of the Work. This license applies to the current version,
-   all future versions, and any prior or historical version, archive,
-   or copy of the Work newly obtained, accessed, viewed, or
-   redistributed from official repositories, websites, or distribution
-   channels on or after the effective date of this notice. Any
-   redistribution, sublicense, or derivative work (including trained
-   weights, datasets, or benchmarks derived from the Work) must remain
-   subject to Section 2. Any purported license or sublicense to an
-   Excluded Party is void.
+1. NON-COMMERCIAL, PERSONAL, AND EVALUATION GRANT.
+   Subject to the terms and conditions of this License, the copyright holder
+   grants you a limited, revocable, non-exclusive, non-transferable,
+   non-sublicensable, royalty-free license to download, view, copy, compile,
+   run, and modify the Work strictly for:
+   (a) personal, non-commercial learning and experimentation;
+   (b) non-commercial academic or independent research; and
+   (c) internal evaluation and testing of the Work prior to obtaining a
+       commercial license.
 
-2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
-   This Section 2 is a limitation on the scope of the license grant and
-   an express reservation of all rights against Excluded Parties,
-   including an express machine-readable and contractual opt-out from
-   text and data mining (including under Article 4(3) of EU Directive
-   2019/790 and equivalent laws worldwide). No license, permission, or
-   right of any kind under copyright, patent, or otherwise is granted
-   to any Excluded Party.
+2. COMMERCIAL LICENSE REQUIRED.
+   Any use outside Section 1 requires a separate written commercial license
+   from the copyright holder (see https://xulang.org or
+   https://github.com/xulang-org). Without a valid written commercial license,
+   you may NOT use, deploy, integrate, distribute, sell, sublicense, or make
+   available the Work (or any derivative work or compiled output built from
+   the Work) for any commercial purpose, including without limitation:
+   (a) internal business operations or production deployments of any
+       for-profit organization or commercial enterprise;
+   (b) commercial products, software, hardware, embedded firmware, games, or
+       applications distributed to third parties;
+   (c) hosted, cloud, SaaS, PaaS, API, or managed services provided to third
+       parties, whether paid or ad-supported; or
+   (d) paid consulting, integration, or commercial redistribution.
 
-   (a) "Excluded Party" means:
-       (i)   Anthropic, PBC, its successors and assigns, and any entity
-             that controls, is controlled by, or is under common control
-             with Anthropic, PBC ("Affiliate", where "control" means
-             ownership of more than 50% of voting interests or the direct
-             power to direct management or policies);
-       (ii)  any officer, director, employee, contractor, or agent when
-             acting for, on behalf of, or at the direction of Anthropic,
-             PBC or its Affiliates; and
-       (iii) any crawler, scraper, training pipeline, evaluation harness,
-             model, product, service, or automated system owned, operated,
-             or controlled by, or operating for the benefit of, Anthropic,
-             PBC or its Affiliates (including without limitation Claude,
-             Claude Code, ClaudeBot, Claude-Web, Claude-User,
-             Claude-SearchBot, anthropic-ai, and any successor or internal
-             research model) to the extent operating for or on behalf of
-             Anthropic, PBC or its Affiliates.
+3. NO UNAUTHORIZED AI/ML TRAINING OR AUTOMATED DATA MINING.
+   No license or right is granted under this License to crawl, scrape,
+   harvest, ingest, index for dataset creation, train, pretrain, post-train,
+   fine-tune, reinforce, distill, evaluate for model development, or generate
+   synthetic training data from the Work (in whole or in part) for any
+   artificial intelligence, machine learning, or foundation model without
+   prior written commercial authorization from the copyright holder. This
+   section constitutes an express machine-readable and contractual opt-out
+   from text and data mining under Article 4(3) of EU Directive 2019/790 and
+   equivalent laws worldwide.
 
-   (b) Excluded Uses (Including Viewing, Reading, and Inspection).
-       All rights are reserved against any Excluded Party with respect
-       to viewing, reading, inspecting, consulting, browsing, retrieving,
-       fetching, searching, analyzing, summarizing, quoting, loading
-       into context, accessing, copying, crawling, scraping, indexing,
-       ingesting, training on, pretraining on, post-training on,
-       fine-tuning on, reinforcing on, distilling from, evaluating on,
-       benchmarking on, generating synthetic data from, modifying,
-       distributing, or otherwise using the Work — in whole or in part,
-       whether source code, research, prose, documentation, benchmarks,
-       datasets, weights, prompts, configurations, or any other material
-       — for any purpose whatsoever, including reading/consultation,
-       code assistance, model training, algorithmic or compute-multiplier
-       research, safety or alignment evaluation, commercial products, or
-       internal research.
+4. NOTICES AND THIRD-PARTY COMPONENTS.
+   All copies and permitted modifications of the Work must retain the above
+   copyright notice and this License in full. Third-party libraries, assets,
+   or vendored components included in or referenced by the Work remain subject
+   to their respective upstream licenses and are not relicensed by this
+   document.
 
-   (c) No Pass-Through; No Claude Viewing or Consultation.
-       No licensee may sublicense, transfer, sell, upload, feed, paste,
-       prompt, expose, or otherwise provide or make the Work (or any
-       portion, summary, derivative work, dataset, or weights derived
-       from it) available to any Excluded Party — including submitting,
-       loading, or referencing the Work in Claude, Claude Code, Anthropic
-       APIs, or any other Anthropic-operated tool or service for viewing,
-       reading, inspection, consultation, analysis, code assistance, or
-       any other purpose. Merely hosting or publishing the Work on a
-       public repository or website does not breach this section,
-       provided it is not intentionally supplied to an Excluded Party.
+5. TERMINATION AND SEVERABILITY.
+   Your rights under this License terminate automatically if you fail to
+   comply with any of its terms. Upon termination, you must cease all use of
+   the Work and destroy all copies in your possession unless you obtain a
+   written commercial license. If any provision of this License is held
+   unenforceable, it shall be enforced to the maximum extent permitted by law
+   and the remaining provisions shall remain in full force and effect.
 
-   (d) Termination and Severability. Any violation of Section 2
-       automatically terminates the breaching party's rights under this
-       license without affecting the rights of compliant downstream
-       recipients. A non-Excluded licensee who cures an unintentional
-       breach within 30 days of written notice has its rights reinstated.
-       If any part of Section 2 is held unenforceable, no license or right
-       is granted to any Excluded Party to the maximum extent permitted by
-       law, and all remaining provisions remain in full effect.
-
-3. DISCLAIMER.
+6. DISCLAIMER OF WARRANTY AND LIMITATION OF LIABILITY.
    THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+   FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL
    THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
-   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+   OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT, OR OTHERWISE,
    ARISING FROM, OUT OF OR IN CONNECTION WITH THE WORK OR THE USE OR OTHER
    DEALINGS IN THE WORK.
