@@ -41,4 +41,4 @@ See [REFERENCES.md](REFERENCES.md) for the academic papers, technical specificat
 
 ## License
 
-Licensed under the [Xu Commercial License 1.0](LICENSE) (free for personal, non-commercial, and evaluation use; commercial, production, and AI/ML training uses require a separate written commercial license — see [xulang.org](https://xulang.org)).
+MIT License — see [LICENSE](LICENSE).
